@@ -415,4 +415,4 @@ if __name__ == "__main__":
     print("   - Clean JSON output (no null fields)")
     print("   - Improved rally search")
     print("   - Enhanced error handling")
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host="0.0.0.0", port=8004)
