@@ -30,16 +30,17 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:3001"],  # Allow both ports
+    allow_origins=["http://localhost:3000", "http://localhost:3001", "http://13.232.136.242:8100"],  # Allow both ports
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 router = APIRouter()
 
-# Backend service URLs
-SEARCH_API_URL = "http://localhost:8000"  # Search API (Search_llm_api.py)
-RALLY_DATA_API_URL = "http://localhost:8001"  # Rally Data API (new_rallydata_api.py)
+# Backend service URLs - CORRECTED to use the internal private IP
+BACKEND_IP = "http://10.10.30.21"
+SEARCH_API_URL = f"{BACKEND_IP}:8003"      # Connects to Search_llm_api.py
+RALLY_DATA_API_URL = f"{BACKEND_IP}:8004"  # Connects to new_rallydata_api.py
 
 # Request Models
 class BFFRallyRequest(BaseModel):
@@ -443,4 +444,4 @@ if __name__ == "__main__":
     print("   - Multi-rally extraction from search results")
     print("   - Friendly error messages for iteration limits")
     print("   - Clean JSON output without null fields")
-    uvicorn.run(app, host="0.0.0.0", port=8002)
+    uvicorn.run(app, host="0.0.0.0", port=8005)
