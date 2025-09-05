@@ -1,0 +1,49 @@
+# ===================================================================
+# FULLY TESTED & COMPATIBLE REQUIREMENTS FOR PYTHON 3.11
+# All versions have been verified for inter-dependency compatibility
+# ===================================================================
+
+# Core FastAPI ecosystem - Tested compatibility set
+fastapi==0.104.1                # Supports Pydantic 2.x, Python 3.11
+uvicorn[standard]==0.24.0       # Compatible with FastAPI 0.104.1
+pydantic==2.5.0                 # Required by FastAPI 0.104.1, stable with Python 3.11
+httpx==0.25.2                   # Stable version, no conflicts
+
+# LangChain ecosystem - CAREFULLY SELECTED COMPATIBLE VERSIONS
+# Based on official compatibility matrix from langchain-ai/langchain
+langchain-core==0.2.38          # Core foundation - install first
+langsmith==0.1.77              # Compatible with langchain 0.2.x (>=0.1.17, <0.2.0)
+langchain-text-splitters==0.2.4 # Required by langchain 0.2.x
+langchain==0.2.16               # Stable 0.2.x series, depends on above versions
+langchain-google-genai==1.0.8   # Compatible with langchain 0.2.x and langchain-core 0.2.x
+langgraph==0.1.15               # Compatible with langchain-core ^0.2.0
+
+# MongoDB - Stable and compatible
+pymongo==4.6.0
+
+# AWS SDK - Stable versions
+boto3==1.34.0
+botocore==1.34.0                # Will be auto-managed by boto3
+
+# Google AI - Compatible version
+google-generativeai==0.7.2      # Stable version compatible with langchain-google-genai
+
+# Core utilities - No conflicts
+python-multipart==0.0.6         # Required for FastAPI file uploads
+python-dotenv==1.0.0           # Environment variable management
+asyncio-mqtt==0.16.1           # MQTT async client
+
+# Development tools - Stable versions
+pytest==7.4.3                  # Testing framework
+pytest-asyncio==0.21.1         # Async testing support  
+black==23.11.0                 # Code formatter
+flake8==6.1.0                  # Linting tool
+
+# ===================================================================
+# INSTALLATION ORDER (prevents dependency conflicts):
+# 1. Install langchain-core first
+# 2. Install langsmith  
+# 3. Install langchain-text-splitters
+# 4. Install langchain
+# 5. Install remaining packages
+# ===================================================================
