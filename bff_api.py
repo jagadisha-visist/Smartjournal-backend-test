@@ -49,7 +49,13 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:3001", "http://13.232.136.242:8100", "https://13.232.136.242:8100"],
+    # Enable public origins for deployed environment; keep localhost commented for local testing.
+    allow_origins=[
+        # "http://localhost:3000",
+        # "http://localhost:3001",
+        "http://13.232.136.242:8100",
+        "https://13.232.136.242:8100",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -57,8 +63,10 @@ app.add_middleware(
 
 router = APIRouter()
 
-# Backend service URLs - CORRECTED to use the internal private IP
-BACKEND_IP = "http://10.10.30.21"
+# Backend service URLs
+# Use server private IP for deployed environment; keep localhost commented for local testing
+# BACKEND_IP = "http://127.0.0.1"  # local testing
+BACKEND_IP = "http://10.10.30.21"  # server private IP in network
 SEARCH_API_URL = f"{BACKEND_IP}:8003"      # Connects to Search_llm_api.py
 RALLY_DATA_API_URL = f"{BACKEND_IP}:8004"  # Connects to new_rallydata_api.py
 
@@ -172,34 +180,73 @@ class LoggingService:
         processing_time: float,
         metadata: Optional[Dict[str, Any]] = None
     ) -> bool:
-        """Log complete query-response interaction as single document"""
+        """Log minimal query-response interaction document (compact storage)."""
         
         query_id = self.generate_query_id()
         timestamp = datetime.utcnow().isoformat()
-        
-        log_entry = {
-            "query_id": query_id,
-            "user_id": user_id,
-            "video_id": video_id,
-            "query": query,
-            "response": response,
-            "timestamp": timestamp,
-            "processing_time": processing_time,
-            "status": "completed"
-        }
-        
-        # Add metadata if provided
-        if metadata:
-            log_entry["metadata"] = metadata
-        
-        # Store in configured storage
-        success = await self.storage.store_log_entry(log_entry)
-        
+
+        # Extract minimal fields from response/metadata
+        try:
+            search_results = response.get("search_results") if isinstance(response, dict) else None
+            rally_id = None
+            if isinstance(search_results, dict):
+                rally_id = search_results.get("rally_id")
+
+            # rally_ids_processed may be under metadata or directly in response
+            rally_ids_processed_list = []
+            if isinstance(response, dict):
+                if isinstance(response.get("metadata"), dict):
+                    rally_ids_processed_list = response["metadata"].get("rally_ids_processed", []) or []
+                rally_ids_processed_list = response.get("rally_ids_processed", rally_ids_processed_list) or rally_ids_processed_list
+
+            if not isinstance(rally_ids_processed_list, list):
+                rally_ids_processed_list = []
+            rally_ids_processed_str = "[" + ", ".join(str(r) for r in rally_ids_processed_list) + "]"
+
+            summary_markdown = None
+            if isinstance(response, dict):
+                summary_markdown = response.get("summary_markdown") or response.get("summary")
+
+            llm_model = None
+            if isinstance(response, dict) and isinstance(response.get("metadata"), dict):
+                llm_model = response["metadata"].get("llm_model_used") or response["metadata"].get("llm_model")
+            if isinstance(metadata, dict) and not llm_model:
+                llm_model = metadata.get("llm_model")
+
+            minimal_entry = {
+                "query_id": query_id,
+                "user_id": user_id,
+                "video_id": video_id,
+                "query": query,
+                "rally_id": rally_id,
+                "rally_ids_processed": rally_ids_processed_str,
+                "summary_markdown": summary_markdown,
+                "processing_time": processing_time,
+                "llm_model": llm_model,
+                "timestamp": timestamp,
+                "status": "completed"
+            }
+        except Exception as e:
+            print(f"❌ Failed to build minimal log entry, storing fallback: {e}")
+            minimal_entry = {
+                "query_id": query_id,
+                "user_id": user_id,
+                "video_id": video_id,
+                "query": query,
+                "summary_markdown": None,
+                "processing_time": processing_time,
+                "timestamp": timestamp,
+                "status": "completed"
+            }
+
+        # Store minimal entry only
+        success = await self.storage.store_log_entry(minimal_entry)
+
         if success:
-            print(f"✅ Logged interaction: {query_id}")
+            print(f"✅ Logged interaction (minimal): {query_id}")
         else:
             print(f"❌ Failed to log interaction: {query_id}")
-        
+
         return success
     
     async def get_user_history(self, user_id: str, limit: int = 10) -> List[Dict[str, Any]]:
@@ -317,6 +364,11 @@ async def analyze_rallies(request: BFFRallyRequest):
         processing_time = round(end_time - start_time, 2)
         
         # Prepare response
+        summary_value = result.get("summary", "Analysis completed successfully")
+        # Format rally_ids_processed as a single-line string for response metadata
+        rally_ids_processed_list = result.get("rally_ids_processed", []) or []
+        rally_ids_processed_str = "[" + ", ".join(str(r) for r in rally_ids_processed_list) + "]"
+
         response_data = BFFRallyResponse(
             success=True,
             execution_path=execution_path,
@@ -324,10 +376,10 @@ async def analyze_rallies(request: BFFRallyRequest):
             video_name=request.video_name,
             search_results=result.get("search_results"),
             rally_data=result.get("rally_data", []),
-            summary=result.get("summary", "Analysis completed successfully"),
+            summary=summary_value,
             metadata={
                 "llm_model_used": request.llm_model,
-                "rally_ids_processed": result.get("rally_ids_processed", []),
+                "rally_ids_processed": rally_ids_processed_str,
                 "backend_calls": result.get("backend_calls", [])
             },
             timestamp=time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -341,11 +393,7 @@ async def analyze_rallies(request: BFFRallyRequest):
             query=request.query or f"Direct rally query: {request.rally_ids}",
             response=response_data.model_dump(),
             processing_time=processing_time,
-            metadata={
-                "execution_path": execution_path,
-                "llm_model": request.llm_model,
-                "rally_ids_processed": result.get("rally_ids_processed", [])
-            }
+            metadata={"llm_model": request.llm_model}
         ))
         
         return response_data
@@ -356,15 +404,18 @@ async def analyze_rallies(request: BFFRallyRequest):
         
         print(f"❌ BFF Error: {str(e)}")
         
+        # Ensure rally_ids_processed string formatting in error as well
+        rally_ids_processed_str = "[]"
         error_response = {
             "success": False,
             "execution_path": "error",
             "processing_time": processing_time,
             "video_name": request.video_name,
             "search_results": None,
-            "rally_data": [],
+            # "rally_data": [],  # commented: avoid returning bulky rally_data in API response
             "summary": "I am not able to provide you with an accurate answer at the moment. I advise consulting this with your coach!",
-            "metadata": {"error_details": str(e)},
+            # plain summary only; markdown removed
+            "metadata": {"error": True, "rally_ids_processed": rally_ids_processed_str},
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
             "query_id": query_id
         }
@@ -376,10 +427,12 @@ async def analyze_rallies(request: BFFRallyRequest):
             query=request.query or "Error occurred",
             response=error_response,
             processing_time=processing_time,
-            metadata={"error": True, "error_details": str(e)}
+            metadata={"error": True}
         ))
         
         return JSONResponse(status_code=500, content=error_response)
+
+# Removed markdown-only endpoint
 
 @router.get("/user-history/{user_id}")
 async def get_user_history(user_id: str, limit: int = 10):
@@ -466,7 +519,10 @@ async def execute_query_based_flow(request: BFFRallyRequest) -> Dict[str, Any]:
         
         search_text = response_text
         rally_details = format_rally_data_summary(rally_data_responses)
-        result["summary"] = f"{search_text}\n\nDetailed Rally Information:\n{rally_details}"
+        if rally_details:
+            result["summary"] = f"{search_text}\n\nDetailed Rally Information:\n{rally_details}"
+        else:
+            result["summary"] = f"{search_text}"
     else:
         response_text = search_response.get("response_text", "")
         if isinstance(response_text, dict):
@@ -492,7 +548,11 @@ async def execute_direct_rally_flow(request: BFFRallyRequest) -> Dict[str, Any]:
     
     rally_data_responses = await call_rally_data_api_multiple(request.rally_ids, request.video_name)
     result["rally_data"] = rally_data_responses
-    result["summary"] = format_rally_data_summary(rally_data_responses)
+    rally_details = format_rally_data_summary(rally_data_responses)
+    if rally_details:
+        result["summary"] = rally_details
+    else:
+        result["summary"] = ""
     
     return result
 
@@ -531,8 +591,11 @@ async def execute_hybrid_flow(request: BFFRallyRequest) -> Dict[str, Any]:
         result["backend_calls"].append("rally_data_api")
     
     search_text = search_response.get("response_text", "") if search_response else ""
-    rally_details = format_rally_data_summary(result["rally_data"])
-    result["summary"] = f"Query Analysis: {search_text}\n\nRally Details:\n{rally_details}"
+    rally_details = format_rally_data_summary(result["rally_data"]) if rally_ids else ""
+    if rally_details:
+        result["summary"] = f"Query Analysis: {search_text}\n\nRally Details:\n{rally_details}"
+    else:
+        result["summary"] = f"Query Analysis: {search_text}"
     
     return result
 
@@ -620,8 +683,8 @@ async def check_service_health(service_url: str) -> str:
 def format_rally_data_summary(rally_data_list: List[Dict[str, Any]]) -> str:
     """Format rally data into human-readable summary"""
     if not rally_data_list:
-        return "No rally data available"
-    
+        return ""
+
     summaries = []
     for rally_response in rally_data_list:
         if rally_response.get("success") and rally_response.get("data"):
@@ -631,11 +694,12 @@ def format_rally_data_summary(rally_data_list: List[Dict[str, Any]]) -> str:
             winner = data.get("winner", "N/A")
             player_a_hits = data.get("player_a_hits", "N/A")
             player_b_hits = data.get("player_b_hits", "N/A")
-            
             summary = f"Rally {rally_id}: Duration={duration}s, Winner={winner}, Hits A/B={player_a_hits}/{player_b_hits}"
             summaries.append(summary)
-    
-    return "\n".join(summaries) if summaries else "No valid rally data found"
+
+    return "\n".join(summaries)
+
+"""Markdown helpers removed to keep response minimal and plain text only."""
 
 # Add router to app
 app.include_router(router)

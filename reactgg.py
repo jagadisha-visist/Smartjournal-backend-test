@@ -200,49 +200,52 @@ Players: {match_info['players']}"""
                     return "No rally data found"
         
         elif "distance" in query_description.lower():
-            # Calculate total distance for specific player
+            # Calculate total distance for specific player, robust to None/missing/non-numeric
+            def safe_float(val):
+                try:
+                    if val is None:
+                        return 0.0
+                    return float(val)
+                except (ValueError, TypeError):
+                    return 0.0
+
             if "player b" in query_description.lower() or "player_2" in query_description.lower():
-                total_distance = 0
+                total_distance = 0.0
                 for doc in rally_collection.find():
                     # Filter by video if specified
                     if video_name and doc.get('match_id') != video_name:
                         continue
-                        
                     for rally in doc.get('rallies', []):
-                        total_distance += rally.get('dist_B_m', 0)
-                
+                        total_distance += safe_float(rally.get('dist_B_m', 0))
                 if video_name:
                     return f"Total distance covered by Player B in {video_name}: {total_distance:.2f} meters"
                 else:
                     return f"Total distance covered by Player B: {total_distance:.2f} meters"
-            
+
             elif "player a" in query_description.lower() or "player_1" in query_description.lower():
-                total_distance = 0
+                total_distance = 0.0
                 for doc in rally_collection.find():
                     # Filter by video if specified
                     if video_name and doc.get('match_id') != video_name:
                         continue
                     for rally in doc.get('rallies', []):
-                        total_distance += rally.get('dist_A_m', 0)
-                
+                        total_distance += safe_float(rally.get('dist_A_m', 0))
                 if video_name:
                     return f"Total distance covered by Player A in {video_name}: {total_distance:.2f} meters"
                 else:
                     return f"Total distance covered by Player A: {total_distance:.2f} meters"
-            
+
             else:
                 # Both players
-                total_distance_a = 0
-                total_distance_b = 0
+                total_distance_a = 0.0
+                total_distance_b = 0.0
                 for doc in rally_collection.find():
                     # Filter by video if specified
                     if video_name and doc.get('match_id') != video_name:
                         continue
-                        
                     for rally in doc.get('rallies', []):
-                        total_distance_a += rally.get('dist_A_m', 0)
-                        total_distance_b += rally.get('dist_B_m', 0)
-                
+                        total_distance_a += safe_float(rally.get('dist_A_m', 0))
+                        total_distance_b += safe_float(rally.get('dist_B_m', 0))
                 if video_name:
                     return f"Total distances in {video_name} - Player A: {total_distance_a:.2f}m, Player B: {total_distance_b:.2f}m"
                 else:
@@ -1407,41 +1410,16 @@ def get_player_stats(query_description: str = "") -> str:
         for doc in rally_collection.find(query_filter):
             players = doc.get('players', {})
             for rally in doc.get('rallies', []):
-                winner = rally.get('winner')
-                if winner and winner != 'NaN':
-                    # Map winner to player name
-                    if winner == 'A':
-                        winner_name = players.get('player_1', {}).get('name', 'Player A')
-                    elif winner == 'B':
-                        winner_name = players.get('player_2', {}).get('name', 'Player B')
-                    else:
-                        winner_name = winner
-                    
-                    if winner_name not in stats:
-                        stats[winner_name] = {
-                            'rallies_won': 0,
-                            'total_distance': 0,
-                            'total_hits': 0,
-                            'rallies_played': 0
-                        }
-                    
-                    stats[winner_name]['rallies_won'] += 1
-                    
-                    # Add distance and hits for this rally
-                    if winner == 'A':
-                        stats[winner_name]['total_distance'] += rally.get('dist_A_m', 0)
-                        stats[winner_name]['total_hits'] += rally.get('hits_count', {}).get('A', 0)
-                    elif winner == 'B':
-                        stats[winner_name]['total_distance'] += rally.get('dist_B_m', 0)
-                        stats[winner_name]['total_hits'] += rally.get('hits_count', {}).get('B', 0)
-                
-                # Count rallies played for both players
+                # Always count rallies played for both players
                 for player_key in ['A', 'B']:
                     if player_key == 'A':
                         player_name_key = players.get('player_1', {}).get('name', 'Player A')
+                        dist = rally.get('dist_A_m', 0)
+                        hits = rally.get('hits_count', {}).get('A', 0)
                     else:
                         player_name_key = players.get('player_2', {}).get('name', 'Player B')
-                    
+                        dist = rally.get('dist_B_m', 0)
+                        hits = rally.get('hits_count', {}).get('B', 0)
                     if player_name_key not in stats:
                         stats[player_name_key] = {
                             'rallies_won': 0,
@@ -1450,6 +1428,32 @@ def get_player_stats(query_description: str = "") -> str:
                             'rallies_played': 0
                         }
                     stats[player_name_key]['rallies_played'] += 1
+                    # Always sum distance and hits for all rallies played
+                    try:
+                        stats[player_name_key]['total_distance'] += float(dist) if dist is not None else 0.0
+                    except (ValueError, TypeError):
+                        pass
+                    try:
+                        stats[player_name_key]['total_hits'] += int(hits) if hits is not None else 0
+                    except (ValueError, TypeError):
+                        pass
+                # Count rallies won
+                winner = rally.get('winner')
+                if winner and winner != 'NaN':
+                    if winner == 'A':
+                        winner_name = players.get('player_1', {}).get('name', 'Player A')
+                    elif winner == 'B':
+                        winner_name = players.get('player_2', {}).get('name', 'Player B')
+                    else:
+                        winner_name = winner
+                    if winner_name not in stats:
+                        stats[winner_name] = {
+                            'rallies_won': 0,
+                            'total_distance': 0,
+                            'total_hits': 0,
+                            'rallies_played': 0
+                        }
+                    stats[winner_name]['rallies_won'] += 1
         
         result = "PLAYER STATISTICS:\n"
         if video_name:
@@ -2639,15 +2643,16 @@ def get_rally_intensity_over_time(query_description: str) -> str:
             if rally_id is not None:
                 rally_intensity[f"rally_{rally_id}"] = round(duration, 2)
         
-        # Return clean JSON object directly
+        # Create human-readable formatted output
+        lines = [f"Rally Durations for {video_name}:"]
+        for rally, duration in sorted(rally_intensity.items(), key=lambda x: int(x[0].replace('rally_', ''))):
+            lines.append(f"- {rally.replace('rally_', 'Rally ')}: {duration:.2f} seconds")
+        formatted = "\n".join(lines)
+
+        # Return both formatted and JSON for LLM and API flexibility
         import json
         json_response = json.dumps(rally_intensity, indent=2)
-        
-        # Return just the JSON string for clean parsing
-        result = f"""FINAL ANSWER: {json_response}
-AGENT INSTRUCTION: Return the JSON data exactly as shown above. Do not modify or add any additional text.
---- END OF RESPONSE ---"""
-        
+        result = f"""FINAL ANSWER: {formatted}\n\nJSON Data:\n{json_response}\n\nAGENT INSTRUCTION: Use the formatted list above for user display. The JSON is for programmatic use only.\n--- END OF RESPONSE ---"""
         return result
         
     except Exception as e:

@@ -29,7 +29,14 @@ app = FastAPI(
 # Add CORS middleware for BFF communication
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    # Enable public origins for deployed environment; keep localhost commented for local testing.
+    allow_origins=[
+        # "http://localhost:3000",
+        # "http://localhost:3001",
+        "http://13.232.136.242:8100",
+        "https://13.232.136.242:8100",
+        # "*",  # permissive setting
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -99,24 +106,34 @@ async def search_rallies(request: RallySearchRequest):
         
         # Check if response contains JSON data (for rally intensity queries)
         parsed_response = parse_json_response(ai_response)
-        
+
         # Parse response to extract rally_id
         rally_id = extract_rally_id(ai_response)
-        
+
+        # Try to extract formatted rally durations if present
+        def extract_formatted_rally_durations(agent_response: str) -> str:
+            import re
+            match = re.search(r'FINAL ANSWER:\s*(.*?)(?:\n+JSON Data:|\n+AGENT INSTRUCTION:|--- END OF RESPONSE ---|$)', agent_response, re.DOTALL)
+            if match:
+                return match.group(1).strip()
+            return agent_response
+
         end_time = time.time()
         duration = round(end_time - start_time, 2)
-        
+
         print(f"✅ Query processed in {duration}s, Rally ID: {rally_id}")
         print(f"🔍 DEBUG: Final parsed_response type: {type(parsed_response)}")
         print(f"🔍 DEBUG: Final parsed_response value: {parsed_response}")
-        
-        # Use custom JSONResponse for JSON data to prevent string conversion
+
+        # If the original agent response contains a formatted section, prefer it for user display
         if isinstance(parsed_response, dict):
+            # If the original ai_response contains a formatted section, extract and use it
+            formatted = extract_formatted_rally_durations(ai_response)
             return JSONResponse(
                 status_code=200,
                 content={
                     "rally_id": rally_id,
-                    "response_text": parsed_response,
+                    "response_text": formatted,
                     "query_processed": request.query,
                     "video_name": request.video_name,
                     "processing_time": duration
