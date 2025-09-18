@@ -64,9 +64,9 @@ app.add_middleware(
 router = APIRouter()
 
 # Backend service URLs
-# Use server private IP for deployed environment; keep localhost commented for local testing
-# BACKEND_IP = "http://127.0.0.1"  # local testing
-BACKEND_IP = "http://10.10.30.21"  # server private IP in network
+# Use localhost for local testing; comment out server private IP
+BACKEND_IP = "http://127.0.0.1"  # local testing
+# BACKEND_IP = "http://10.10.30.21"  # server private IP in network
 SEARCH_API_URL = f"{BACKEND_IP}:8003"      # Connects to Search_llm_api.py
 RALLY_DATA_API_URL = f"{BACKEND_IP}:8004"  # Connects to new_rallydata_api.py
 
@@ -281,6 +281,46 @@ class BFFRallyResponse(BaseModel):
     query_id: Optional[str] = None            # Added for tracking
 
 # Helper function to extract multiple rally IDs
+def format_summary_markdown(summary, rally_data=None, search_results=None, video_name=None, query=None, execution_path=None, processing_time=None, timestamp=None, query_id=None):
+    """
+    Returns a rich markdown string for the summary, supporting LLM, rally details, etc.
+    """
+    lines = []
+    if video_name:
+        lines.append(f"# 🏸 Match Analysis: {video_name}")
+    if query:
+        lines.append(f"\n**User Query:** {query}")
+    if search_results and search_results.get("response_text"):
+        lines.append(f"\n## 🧠 LLM Response\n{search_results['response_text']}")
+    if rally_data and len(rally_data) > 0:
+        lines.append("\n## 📊 Rally Details")
+        lines.append("| Rally | Duration (s) | Player A Hits | Player B Hits | Winner | Score |")
+        lines.append("|-------|--------------|---------------|---------------|--------|-------|")
+        for rally in rally_data:
+            lines.append(f"| {rally.get('rally_id','')} | {rally.get('duration','')} | {rally.get('player_a_hits','')} | {rally.get('player_b_hits','')} | {rally.get('winner','')} | {rally.get('rally_score','')} |")
+    if isinstance(summary, dict):
+        # If summary is a dict (e.g. rally durations)
+        lines.append("\n## 📝 Rally Durations")
+        lines.append("| Rally | Duration (seconds) |")
+        lines.append("|-------|--------------------|")
+        for rally, duration in summary.items():
+            lines.append(f"| {rally} | {duration} |")
+    elif isinstance(summary, str):
+        lines.append(f"\n## 📝 Summary\n{summary}")
+    else:
+        lines.append("\n_No summary available._")
+    # Optionally add metadata
+    if execution_path or processing_time or timestamp or query_id:
+        lines.append("\n---\n**Metadata:**")
+        if execution_path:
+            lines.append(f"- Execution Path: `{execution_path}`")
+        if processing_time:
+            lines.append(f"- Processing Time: `{processing_time}` seconds")
+        if timestamp:
+            lines.append(f"- Timestamp: `{timestamp}`")
+        if query_id:
+            lines.append(f"- Query ID: `{query_id}`")
+    return "\n".join(lines)
 def extract_multiple_rally_ids(response_text: str) -> List[str]:
     """Extract multiple rally IDs from response text"""
     try:
@@ -337,20 +377,21 @@ async def health_check():
         }
     )
 
-@router.post("/analyze", response_model=BFFRallyResponse)
+
+
+@router.post("/analyze")
 async def analyze_rallies(request: BFFRallyRequest):
-    """Main BFF endpoint with integrated logging"""
+    """Main BFF endpoint returning only markdown summary for frontend"""
     start_time = time.time()
     query_id = logging_service.generate_query_id()
-    
     try:
         # Validate required fields
         if not request.user_id:
             raise HTTPException(status_code=400, detail="user_id is required")
-        
+
         execution_path = determine_execution_path(request)
         print(f"🚀 Executing path: {execution_path} for user: {request.user_id}")
-        
+
         if execution_path == "query_based":
             result = await execute_query_based_flow(request)
         elif execution_path == "direct_rally":
@@ -359,78 +400,31 @@ async def analyze_rallies(request: BFFRallyRequest):
             result = await execute_hybrid_flow(request)
         else:
             raise HTTPException(status_code=400, detail="Invalid request: provide either query or rally_ids")
-        
+
         end_time = time.time()
         processing_time = round(end_time - start_time, 2)
-        
-        # Prepare response
-        summary_value = result.get("summary", "Analysis completed successfully")
-        # Format rally_ids_processed as a single-line string for response metadata
-        rally_ids_processed_list = result.get("rally_ids_processed", []) or []
-        rally_ids_processed_str = "[" + ", ".join(str(r) for r in rally_ids_processed_list) + "]"
 
-        response_data = BFFRallyResponse(
-            success=True,
-            execution_path=execution_path,
-            processing_time=processing_time,
-            video_name=request.video_name,
-            search_results=result.get("search_results"),
-            rally_data=result.get("rally_data", []),
-            summary=summary_value,
-            metadata={
-                "llm_model_used": request.llm_model,
-                "rally_ids_processed": rally_ids_processed_str,
-                "backend_calls": result.get("backend_calls", [])
-            },
-            timestamp=time.strftime("%Y-%m-%d %H:%M:%S"),
-            query_id=query_id
-        )
-        
+        # Only return the summary in markdown format
+        summary_value = result.get("summary", "Analysis completed successfully")
+        markdown = f"## 📝 Summary\n\n{summary_value}"
+
         # Log the complete interaction (single write to MongoDB)
         asyncio.create_task(logging_service.log_complete_interaction(
             user_id=request.user_id,
             video_id=request.video_name,
             query=request.query or f"Direct rally query: {request.rally_ids}",
-            response=response_data.model_dump(),
+            response=result,
             processing_time=processing_time,
             metadata={"llm_model": request.llm_model}
         ))
-        
-        return response_data
-        
+
+        return JSONResponse(content={"markdown": markdown})
     except Exception as e:
         end_time = time.time()
         processing_time = round(end_time - start_time, 2)
-        
         print(f"❌ BFF Error: {str(e)}")
-        
-        # Ensure rally_ids_processed string formatting in error as well
-        rally_ids_processed_str = "[]"
-        error_response = {
-            "success": False,
-            "execution_path": "error",
-            "processing_time": processing_time,
-            "video_name": request.video_name,
-            "search_results": None,
-            # "rally_data": [],  # commented: avoid returning bulky rally_data in API response
-            "summary": "I am not able to provide you with an accurate answer at the moment. I advise consulting this with your coach!",
-            # plain summary only; markdown removed
-            "metadata": {"error": True, "rally_ids_processed": rally_ids_processed_str},
-            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "query_id": query_id
-        }
-        
-        # Log error interaction
-        asyncio.create_task(logging_service.log_complete_interaction(
-            user_id=request.user_id,
-            video_id=request.video_name,
-            query=request.query or "Error occurred",
-            response=error_response,
-            processing_time=processing_time,
-            metadata={"error": True}
-        ))
-        
-        return JSONResponse(status_code=500, content=error_response)
+        markdown = "_Error: Unable to process your request._"
+        return JSONResponse(status_code=500, content={"markdown": markdown})
 
 # Removed markdown-only endpoint
 

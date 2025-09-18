@@ -320,6 +320,22 @@ def query_shot_data(query_description: str) -> str:
                 video_name = video_match.group(1)
         
         # 0. Back court analysis (how many times players were pushed to back court)
+        # Flexible shot count queries (regex-based)
+        import re
+        # Example: "how many shots were played in video1 by each player"
+        flexible_shot_count_pattern = re.compile(r"how many shots were played in (?P<video>video\d+)( by each player)?", re.IGNORECASE)
+        match = flexible_shot_count_pattern.search(query_lower)
+        if match:
+            video_name = match.group("video")
+            # Count shots for each player in the specified video
+            result = f"Shot count for each player in {video_name}:\n"
+            for hitter in ["A", "B"]:
+                count = shot_collection.count_documents({"video_id": video_name, "Hitter": hitter})
+                result += f"- Player {hitter}: {count} shots\n"
+            result += f"\nFINAL ANSWER: Player A played {shot_collection.count_documents({'video_id': video_name, 'Hitter': 'A'})} shots, Player B played {shot_collection.count_documents({'video_id': video_name, 'Hitter': 'B'})} shots in {video_name}."
+            result += "\n\nAGENT INSTRUCTION: Use the exact FINAL ANSWER above. Do not modify or fabricate data."
+            result += "\n\n--- END OF RESPONSE ---"
+            return result
         if ("pushed to the back court" in query_lower or "pushed to back court" in query_lower or 
             "pushed to the back-court" in query_lower or "pushed to back-court" in query_lower or
             "back court" in query_lower and "pushed" in query_lower or
@@ -1661,15 +1677,25 @@ def get_match_phases_analysis(query_description: str) -> str:
 
 @tool
 def get_rally_summary(rally_id: str) -> str:
-    """Get comprehensive summary for a specific rally. Pass the rally ID as a number (e.g., '5' for Rally 5)."""
+    """Get comprehensive summary for a specific rally in a specific video. Pass both video_name and rally_id as 'video_name|rally_id'."""
     try:
-        # Clean the input
-        rally_id = int(rally_id.strip())
-        
+        # Accept input as 'video_name|rally_id' or 'video_name RALLY rally_id'
+        import re
+        if '|' in rally_id:
+            video_name, rally_id = rally_id.split('|', 1)
+            video_name = video_name.strip()
+            rally_id = int(rally_id.strip())
+        else:
+            match = re.match(r"([\w-]+)[\s,]*RALLY[\s,]*(\d+)", rally_id, re.IGNORECASE)
+            if not match:
+                return "Error: Please provide both video name and rally id, e.g. 'video11 RALLY 9' or 'video11|9'"
+            video_name = match.group(1)
+            rally_id = int(match.group(2))
+
         # Get rally data from rally_inference collection
         rally_collection = db.rally_inference
         shot_collection = db.rally_details
-        
+
         # Ball type mapping - handle integers, strings, and floats
         ball_types = {
             1: "Short serve", 2: "Long serve", 3: "Clear", 4: "Drive",
@@ -1681,13 +1707,14 @@ def get_rally_summary(rally_id: str) -> str:
             "1.0": "Short serve", "2.0": "Long serve", "3.0": "Clear", "4.0": "Drive",
             "5.0": "Smash", "6.0": "Net shot", "7.0": "Drop shot", "8.0": "Lift", "9.0": "Push shot"
         }
-        
-        # Find rally in rally_inference collection (search all matches)
+
+        # Find rally in rally_inference collection for the specified video only
         rally_data = None
         match_info = {}
         found_match_id = None
-        
-        for doc in rally_collection.find():
+
+        doc = rally_collection.find_one({'match_id': video_name})
+        if doc:
             for rally in doc.get('rallies', []):
                 if rally.get('rally_id') == rally_id:
                     rally_data = rally
@@ -1699,19 +1726,17 @@ def get_rally_summary(rally_id: str) -> str:
                         'date': doc.get('date', 'Not specified')
                     }
                     break
-            if rally_data:
-                break
-        
+
         if not rally_data:
-            return f"Rally {rally_id} not found in rally_inference collection"
-        
+            return f"Rally {rally_id} not found in video {video_name}."
+
         # Get shot data for this rally
-        shots = list(shot_collection.find({"RallyID": rally_id}))
-        
+        shots = list(shot_collection.find({"RallyID": rally_id, "match_id": video_name}))
+
         # Build comprehensive summary
         summary = f"RALLY {rally_id} SUMMARY\n"
         summary += "=" * 50 + "\n\n"
-        
+
         # Basic rally info
         summary += f"Match: {match_info['match_id']}\n"
         summary += f"Location: {match_info['location']}\n"

@@ -18,7 +18,13 @@ import asyncio
 from botocore.exceptions import ClientError, NoCredentialsError
 
 # Import settings
+
+# Import settings
 from settings import settings
+
+# Storage mode config (future-proof)
+RALLY_DATA_STORAGE_MODE = "s3"  # Options: "s3", "mongodb", "auto"
+print(f"[DEBUG] Rally Data Storage Mode: {RALLY_DATA_STORAGE_MODE}")
 
 # Initialize FastAPI app and router
 app = FastAPI(
@@ -30,12 +36,12 @@ app = FastAPI(
 # Add CORS middleware for BFF communication
 app.add_middleware(
     CORSMiddleware,
-    # Enable public origins for deployed environment; keep localhost commented for local testing.
+    # Enable localhost for local testing; comment out public origins
     allow_origins=[
-        # "http://localhost:3000",
-        # "http://localhost:3001",
-        "http://13.232.136.242:8100",
-        "https://13.232.136.242:8100",
+        "http://localhost:3000",
+        "http://localhost:3001",
+        # "http://13.232.136.242:8100",
+        # "https://13.232.136.242:8100",
         # "*",  # permissive setting
     ],
     allow_credentials=True,
@@ -51,18 +57,78 @@ AWS_SECRET_ACCESS_KEY = settings.AWS_SECRET_ACCESS_KEY
 AWS_REGION = settings.AWS_REGION
 BUCKET_NAME = settings.BUCKET_NAME
 
-# Initialize S3 client
-try:
-    s3_client = boto3.client(
-        's3',
-        aws_access_key_id=AWS_ACCESS_KEY_ID,
-        aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
-        region_name=AWS_REGION
-    )
-    print("✅ AWS S3 client initialized successfully")
-except NoCredentialsError:
-    print("❌ AWS credentials not found!")
-    s3_client = None
+
+# Storage abstraction classes
+class S3RallyDataStorage:
+    def __init__(self):
+        print("[DEBUG] Initializing S3RallyDataStorage...")
+        try:
+            self.s3_client = boto3.client(
+                's3',
+                aws_access_key_id=AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=AWS_SECRET_ACCESS_KEY,
+                region_name=AWS_REGION
+            )
+            print("✅ AWS S3 client initialized successfully")
+        except NoCredentialsError:
+            print("❌ AWS credentials not found!")
+            self.s3_client = None
+        except Exception as e:
+            print(f"❌ S3 client initialization error: {e}")
+            self.s3_client = None
+    def get_client(self):
+        print("[DEBUG] S3RallyDataStorage.get_client called")
+        return self.s3_client
+
+class MongoRallyDataStorage:
+    def __init__(self):
+        print("[DEBUG] Initializing MongoRallyDataStorage...")
+        try:
+            from pymongo import MongoClient
+            self.mongo_client = MongoClient(settings.MONGO_URL)
+            self.db = self.mongo_client[settings.MONGO_DB_NAME]
+            self.collection = self.db["rally_inference"]
+            print("✅ MongoDB RallyDataStorage initialized successfully")
+        except Exception as e:
+            print(f"❌ MongoDB RallyDataStorage init failed: {e}")
+            self.mongo_client = None
+            self.db = None
+            self.collection = None
+    def get_client(self):
+        print("[DEBUG] MongoRallyDataStorage.get_client called")
+        return self.mongo_client
+    def get_collection(self):
+        print("[DEBUG] MongoRallyDataStorage.get_collection called")
+        return self.collection
+
+class AutoRallyDataStorage:
+    def __init__(self):
+        print("[DEBUG] Initializing AutoRallyDataStorage...")
+        self.mongo = MongoRallyDataStorage()
+        self.s3 = S3RallyDataStorage()
+    def get_client(self):
+        print("[DEBUG] AutoRallyDataStorage.get_client called")
+        # Try MongoDB first, fallback to S3
+        if self.mongo.get_client():
+            print("[DEBUG] Using MongoDB client from AutoRallyDataStorage")
+            return self.mongo.get_client()
+        print("[DEBUG] Using S3 client from AutoRallyDataStorage")
+        return self.s3.get_client()
+
+# Select storage based on config
+print(f"[DEBUG] Selecting rally data storage for mode: {RALLY_DATA_STORAGE_MODE}")
+if RALLY_DATA_STORAGE_MODE == "s3":
+    rally_storage = S3RallyDataStorage()
+elif RALLY_DATA_STORAGE_MODE == "mongodb":
+    rally_storage = MongoRallyDataStorage()
+elif RALLY_DATA_STORAGE_MODE == "auto":
+    rally_storage = AutoRallyDataStorage()
+else:
+    print(f"[DEBUG] Unknown storage mode '{RALLY_DATA_STORAGE_MODE}', defaulting to S3")
+    rally_storage = S3RallyDataStorage()
+
+s3_client = rally_storage.get_client()
+print(f"[DEBUG] s3_client is {'set' if s3_client else 'None'}")
 
 # Request/Response Models
 class RallyDataRequest(BaseModel):
@@ -86,17 +152,17 @@ class RallyDataResponse(BaseModel):
 @router.get("/")
 async def health_check():
     """Health check endpoint to verify API is running"""
+    print("[DEBUG] Health check endpoint called")
     s3_status = "connected" if s3_client else "not connected"
-    
     # Test S3 connection
     bucket_accessible = False
     if s3_client:
         try:
             s3_client.head_bucket(Bucket=BUCKET_NAME)
             bucket_accessible = True
-        except:
-            pass
-    
+            print(f"[DEBUG] S3 bucket {BUCKET_NAME} is accessible")
+        except Exception as e:
+            print(f"[DEBUG] S3 bucket access error: {e}")
     return JSONResponse(
         status_code=200,
         content={
@@ -113,41 +179,36 @@ async def health_check():
 # API 2: Get single rally data (Enhanced)
 @router.post("/rally", response_model=RallyDataResponse)
 async def get_rally_data(request: RallyDataRequest):
-    """Get single rally data from S3 - Enhanced for BFF integration"""
+    print(f"[DEBUG] /rally endpoint called with request: {request}")
     start_time = time.time()
-    
     try:
         if not s3_client:
+            print("[DEBUG] S3 client not initialized!")
             raise HTTPException(status_code=500, detail="AWS S3 client not initialized")
-        
         # Use video_name as fallback for video_id
         video_identifier = request.video_id or request.video_name
         if not video_identifier:
+            print("[DEBUG] No video identifier provided!")
             raise HTTPException(status_code=400, detail="Either video_id or video_name is required")
-        
-        print(f"📊 Fetching rally {request.rally_id} from video {video_identifier}")
-        
+        print(f"[DEBUG] Fetching rally {request.rally_id} from video {video_identifier}")
         # Search for video summary file
         summary_file_path = await search_video_in_s3(video_identifier)
-        print(f"🔍 Summary file path result: {summary_file_path}")
-        
+        print(f"[DEBUG] Summary file path result: {summary_file_path}")
         rally_data = None
-        
         if summary_file_path:
             try:
-                print(f"🔍 Searching in: {summary_file_path}")
+                print(f"[DEBUG] Searching in: {summary_file_path}")
                 rally_data = await fetch_from_s3(summary_file_path, request.rally_id)
                 if rally_data:
-                    print(f"✅ Found rally {request.rally_id}")
+                    print(f"[DEBUG] Found rally {request.rally_id}")
             except Exception as e:
-                print(f"❌ Failed to fetch from {summary_file_path}: {str(e)}")
+                print(f"[DEBUG] Failed to fetch from {summary_file_path}: {str(e)}")
         else:
-            print(f"❌ No summary file found for video: {video_identifier}")
-        
+            print(f"[DEBUG] No summary file found for video: {video_identifier}")
         end_time = time.time()
         duration = round(end_time - start_time, 2)
-        
         if not rally_data:
+            print(f"[DEBUG] Rally {request.rally_id} not found in video {video_identifier}")
             return RallyDataResponse(
                 success=False,
                 rally_id=request.rally_id,
@@ -157,12 +218,9 @@ async def get_rally_data(request: RallyDataRequest):
                 timestamp=time.strftime("%Y-%m-%d %H:%M:%S"),
                 processing_time=duration
             )
-        
         # Parse and validate rally data - CLEAN OUTPUT
         parsed_data = parse_rally_data_clean(rally_data, request.rally_id)
-        
-        print(f"🎯 Rally data fetched successfully in {duration}s")
-        
+        print(f"[DEBUG] Rally data fetched and parsed successfully in {duration}s")
         return RallyDataResponse(
             success=True,
             rally_id=request.rally_id,
@@ -172,15 +230,13 @@ async def get_rally_data(request: RallyDataRequest):
             timestamp=time.strftime("%Y-%m-%d %H:%M:%S"),
             processing_time=duration
         )
-        
     except HTTPException:
+        print("[DEBUG] HTTPException raised in /rally endpoint")
         raise
     except Exception as e:
         end_time = time.time()
         duration = round(end_time - start_time, 2)
-        
-        print(f"❌ Request failed in {duration}s: {str(e)}")
-        
+        print(f"[DEBUG] Request failed in {duration}s: {str(e)}")
         return JSONResponse(
             status_code=500,
             content={
