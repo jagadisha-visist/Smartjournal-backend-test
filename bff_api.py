@@ -46,10 +46,9 @@ app = FastAPI(
     version="2.0.0"
 )
 
-# Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    # Enable public origins for deployed environment; keep localhost commented for local testing.
+    # Enable public origins for server deployment; comment out localhost for production
     allow_origins=[
         # "http://localhost:3000",
         # "http://localhost:3001",
@@ -63,10 +62,12 @@ app.add_middleware(
 
 router = APIRouter()
 
+
+
 # Backend service URLs
-# Use localhost for local testing; comment out server private IP
-BACKEND_IP = "http://127.0.0.1"  # local testing
-# BACKEND_IP = "http://10.10.30.21"  # server private IP in network
+# Use server public IP for deployment; comment out localhost
+# BACKEND_IP = "http://127.0.0.1"  # local testing
+BACKEND_IP = "http://13.232.136.242"  # server public IP
 SEARCH_API_URL = f"{BACKEND_IP}:8003"      # Connects to Search_llm_api.py
 RALLY_DATA_API_URL = f"{BACKEND_IP}:8004"  # Connects to new_rallydata_api.py
 
@@ -181,7 +182,6 @@ class LoggingService:
         metadata: Optional[Dict[str, Any]] = None
     ) -> bool:
         """Log minimal query-response interaction document (compact storage)."""
-        
         query_id = self.generate_query_id()
         timestamp = datetime.utcnow().isoformat()
 
@@ -203,9 +203,14 @@ class LoggingService:
                 rally_ids_processed_list = []
             rally_ids_processed_str = "[" + ", ".join(str(r) for r in rally_ids_processed_list) + "]"
 
+            # Add summary_markdown field (markdown version of summary)
             summary_markdown = None
             if isinstance(response, dict):
-                summary_markdown = response.get("summary_markdown") or response.get("summary")
+                # If summary_markdown is present, use it; else, create a markdown version from summary
+                if response.get("summary_markdown"):
+                    summary_markdown = response["summary_markdown"]
+                elif response.get("summary"):
+                    summary_markdown = f"## 📝 Summary\n\n{response['summary']}"
 
             llm_model = None
             if isinstance(response, dict) and isinstance(response.get("metadata"), dict):
@@ -404,27 +409,27 @@ async def analyze_rallies(request: BFFRallyRequest):
         end_time = time.time()
         processing_time = round(end_time - start_time, 2)
 
-        # Only return the summary in markdown format
+        # Prepare both summary and summary_markdown for frontend
         summary_value = result.get("summary", "Analysis completed successfully")
-        markdown = f"## 📝 Summary\n\n{summary_value}"
+        summary_markdown = f"## 📝 Summary\n\n{summary_value}"
 
         # Log the complete interaction (single write to MongoDB)
         asyncio.create_task(logging_service.log_complete_interaction(
             user_id=request.user_id,
             video_id=request.video_name,
             query=request.query or f"Direct rally query: {request.rally_ids}",
-            response=result,
+            response={**result, "summary_markdown": summary_markdown},
             processing_time=processing_time,
             metadata={"llm_model": request.llm_model}
         ))
 
-        return JSONResponse(content={"markdown": markdown})
+        return JSONResponse(content={"summary": summary_value, "summary_markdown": summary_markdown})
     except Exception as e:
         end_time = time.time()
         processing_time = round(end_time - start_time, 2)
         print(f"❌ BFF Error: {str(e)}")
-        markdown = "_Error: Unable to process your request._"
-        return JSONResponse(status_code=500, content={"markdown": markdown})
+    summary_markdown = "_Error: Unable to process your request._"
+    return JSONResponse(status_code=500, content={"summary": summary_value, "summary_markdown": summary_markdown})
 
 # Removed markdown-only endpoint
 

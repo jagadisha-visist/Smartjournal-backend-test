@@ -1,3 +1,53 @@
+# Tool: Describe a range of rallies in a video
+from langchain_core.tools import tool
+@tool
+def describe_rallies_range(action_input: str) -> str:
+    """
+    Describe a range of rallies for a given video. Input format: 'video1|1-8' or 'video1,1-8' or 'video1 rallies 1 to 8' or 'video1 rally 1 to rally 8'.
+    Returns a summary for each rally in the range.
+    """
+    import re
+    # Parse input for video name and rally range
+    match = re.match(r"([\w-]+)[,| ]*rallies?[ ]*(\d+)[ ]*(?:to|-)[ ]*(\d+)", action_input, re.IGNORECASE)
+    if not match:
+        # Try fallback: 'video1|1-8'
+        match2 = re.match(r"([\w-]+)[|, ]+(\d+)[-](\d+)", action_input)
+        if not match2:
+            return "Error: Please provide input as 'video1 rallies 1 to 8' or 'video1|1-8'"
+        video_name = match2.group(1)
+        start_id = int(match2.group(2))
+        end_id = int(match2.group(3))
+    else:
+        video_name = match.group(1)
+        start_id = int(match.group(2))
+        end_id = int(match.group(3))
+
+    if start_id > end_id:
+        return "Error: Start rally ID must be less than or equal to end rally ID."
+
+    rally_collection = db.rally_inference
+    doc = rally_collection.find_one({'match_id': video_name})
+    if not doc or 'rallies' not in doc:
+        return f"No rally data found for video {video_name}."
+
+    rallies = doc['rallies']
+    # Filter rallies in the range
+    selected = [r for r in rallies if isinstance(r.get('rally_id'), int) and start_id <= r['rally_id'] <= end_id]
+    if not selected:
+        return f"No rallies found in range {start_id} to {end_id} for video {video_name}."
+
+    # Build summary for each rally
+    summaries = []
+    for rally in sorted(selected, key=lambda x: x['rally_id']):
+        summary = f"Rally {rally['rally_id']}: "
+        summary += f"Duration: {rally.get('duration_s', '?')}s, "
+        summary += f"Winner: {rally.get('winner', '?')}, "
+        summary += f"Player A distance: {rally.get('dist_A_m', '?')}m, "
+        summary += f"Player B distance: {rally.get('dist_B_m', '?')}m, "
+        hits = rally.get('hits_count', {})
+        summary += f"Hits (A/B): {hits.get('A', '?')}/{hits.get('B', '?')}"
+        summaries.append(summary)
+    return '\n'.join(summaries)
 import sys
 import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -3284,7 +3334,7 @@ def analyze_match_win_factors(query_description: str) -> str:
         return f"Error analyzing match win factors: {str(e)}"
 
 # Create tools list - only rally-focused tools for rally_inference collection
-tools = [list_rally_collections, get_rally_collection_schema, query_rally_data, get_match_info, get_player_stats, query_shot_data, get_match_phases_analysis, get_rally_summary, get_best_rallies, compare_rallies, get_worst_rallies, get_best_and_worst_rallies, get_rally_intensity_over_time, analyze_match_loss_factors, analyze_match_win_factors]
+tools = [list_rally_collections, get_rally_collection_schema, query_rally_data, get_match_info, get_player_stats, query_shot_data, get_match_phases_analysis, get_rally_summary, get_best_rallies, compare_rallies, get_worst_rallies, get_best_and_worst_rallies, get_rally_intensity_over_time, analyze_match_loss_factors, analyze_match_win_factors, describe_rallies_range]
 
 # Create the ReAct agent
 from langchain import hub
