@@ -54,6 +54,8 @@ app.add_middleware(
         # "http://localhost:3001",
         "http://13.232.136.242:8100",
         "https://13.232.136.242:8100",
+        "https://13.232.136.242",
+        "http://13.232.136.242"
     ],
     allow_credentials=True,
     allow_methods=["*"],
