@@ -36,12 +36,12 @@ app = FastAPI(
 # Add CORS middleware for BFF communication
 app.add_middleware(
     CORSMiddleware,
-    # Enable localhost for local testing; comment out public origins
+    # Enable server IPs for deployment; comment out localhost
     allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:3001",
-        # "http://13.232.136.242:8100",
-        # "https://13.232.136.242:8100",
+        # "http://localhost:3000",
+        # "http://localhost:3001",
+        "http://13.232.136.242:8100",
+        "https://13.232.136.242:8100",
         # "*",  # permissive setting
     ],
     allow_credentials=True,
