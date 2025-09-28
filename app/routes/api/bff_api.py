@@ -57,6 +57,7 @@ app.add_middleware(
         allow_origins=[
             "http://localhost:3000",
             "http://localhost:3001",
+            "http://localhost:3002",
             "http://13.232.136.242:8100",
             "https://13.232.136.242:8100"
 

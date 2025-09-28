@@ -205,14 +205,18 @@ async def route_to_gemini_agent(query: str, video_name: str) -> str:
         # Enhanced query with better context
         enhanced_query = f"Video: {video_name} - Query: {query}"
         
-        # Import and use the Gemini AI agent
+        # Import and use the Gemini AI agent with absolute path
         try:
+            import sys, os
+            ai_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../AI'))
+            if ai_path not in sys.path:
+                sys.path.insert(0, ai_path)
             from reactgg import agent_executor
             print("✅ Successfully imported Gemini agent")
         except ImportError as e:
             print(f"❌ Failed to import reactgg: {e}")
             raise Exception("Failed to load Gemini AI agent")
-        
+
         # Execute the query with enhanced context
         print(f"🔄 Executing query with Gemini agent...")
         response = agent_executor.invoke({"input": enhanced_query})

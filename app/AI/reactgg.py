@@ -62,7 +62,11 @@ import time
 from typing import List
 
 # Import settings
-from settings import settings
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
+from app.settings import settings
+
 
 # Set environment variables from settings
 os.environ["LANGSMITH_TRACING"] = settings.LANGSMITH_TRACING
