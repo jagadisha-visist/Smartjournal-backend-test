@@ -51,12 +51,10 @@ app.add_middleware(
     CORSMiddleware,
     # Enable public origins for server deployment; comment out localhost for production
         allow_origins=[
-            #"http://localhost:3000",
-            #"http://localhost:3001",
+            "http://localhost:3000",
+            "http://localhost:3001",
             "http://13.232.136.242:8100",
-            "https://13.232.136.242:8100",
-            "https://13.232.136.242",#
-            #"http://13.232.136.242"
+            "https://13.232.136.242:8100"
 
     ],
     allow_credentials=True,
@@ -338,8 +336,10 @@ async def generate_summary_markdown_llm(summary_text: str,
             "You are a Markdown formatter. Your ONLY job is to convert the provided summary text into clean, user-friendly Markdown. "
             "Do NOT invent, explain, elaborate, interpret, or add any information beyond what is in the summary. "
             "If the summary itself contains structured data, you MAY use a Markdown table, but NEVER create extra or empty columns. "
-            "Ensure the Markdown is minimal, visually attractive, and easy to read."
+            "Use headings, bullet points, bold/italics, or emojis to make the output visually attractive and easy to read. "
+            "Ensure the Markdown is minimal, readable, and faithful to the summary."
         )
+
 
         user_payload = {
             "video_name": video_name,
@@ -351,13 +351,15 @@ async def generate_summary_markdown_llm(summary_text: str,
 
         prompt = (
         f"{system_instructions}\n\n"
-        "Format the following summary as Markdown. "
-        "Do NOT add, explain, interpret, or elaborate—only reformat what is given. "
-         "You may use lists, headings, emphasis, or tables ONLY if the summary text explicitly contains structured data. "
-        "Return only the Markdown.\n\n"
-        f"SUMMARY:\n{summary_text}\n\n"
-        "Return only the final Markdown."
-)
+            "Format the following summary as Markdown. "
+            "Do NOT add, explain, interpret, or elaborate—only reformat what is given. "
+            "Use headings for sections (e.g., Rally 1, Rally 2), bullet points for details, and bold for key stats. "
+            "Use tables ONLY if the summary contains naturally tabular data. "
+            "Return only the Markdown; do not add extra text.\n\n"
+            f"SUMMARY:\n{summary_text}\n\n"
+            "Return only the final Markdown output."
+        )
+
 
 
         result_msg = llm.invoke(prompt)
