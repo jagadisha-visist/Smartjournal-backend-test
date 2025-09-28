@@ -1,6 +1,10 @@
 from dotenv import load_dotenv
 import os
 
+# Try to load .env.poc from the project root
+dotenv_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.env.poc')
+load_dotenv(dotenv_path)
+
 # Load environment variables from .env.poc
 load_dotenv('.env.poc')
 
