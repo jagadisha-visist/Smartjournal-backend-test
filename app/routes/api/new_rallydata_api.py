@@ -20,7 +20,10 @@ from botocore.exceptions import ClientError, NoCredentialsError
 # Import settings
 
 # Import settings
-from settings import settings
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../')))
+from app.settings import settings
 
 # Storage mode config (future-proof)
 RALLY_DATA_STORAGE_MODE = "s3"  # Options: "s3", "mongodb", "auto"

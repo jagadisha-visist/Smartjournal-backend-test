@@ -31,7 +31,11 @@ import os
 from abc import ABC, abstractmethod
 
 from fastapi.middleware.cors import CORSMiddleware
-from settings import settings
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../')))
+from app.settings import settings
+
 import certifi
 from langchain_google_genai import ChatGoogleGenerativeAI
 
