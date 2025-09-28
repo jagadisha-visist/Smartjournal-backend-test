@@ -5,6 +5,8 @@ import os
 load_dotenv('.env.poc')
 
 class Settings:
+    # Gemini Model Configuration
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
     APP_NAME: str = "Rally Analysis System"
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "poc")
     
