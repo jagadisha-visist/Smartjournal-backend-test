@@ -75,7 +75,7 @@ os.environ["GOOGLE_API_KEY"] = settings.GOOGLE_API_KEY
 
 # Setup Gemini model (free tier)
 llm = ChatGoogleGenerativeAI(
-    model="gemini-1.5-flash",  # Free tier model
+    model=settings.GEMINI_MODEL,  # Use model from config/env
     google_api_key=settings.GOOGLE_API_KEY,
     temperature=0.0,  # was 0.1
     max_tokens=500,

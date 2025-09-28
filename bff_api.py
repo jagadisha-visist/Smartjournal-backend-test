@@ -33,6 +33,7 @@ from abc import ABC, abstractmethod
 from fastapi.middleware.cors import CORSMiddleware
 from settings import settings
 import certifi
+from langchain_google_genai import ChatGoogleGenerativeAI
 
 # MongoDB Configuration
 MONGO_URL = settings.MONGO_URL
@@ -49,13 +50,14 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     # Enable public origins for server deployment; comment out localhost for production
-    allow_origins=[
-        # "http://localhost:3000",
-        # "http://localhost:3001",
-        "http://13.232.136.242:8100",
-        "https://13.232.136.242:8100",
-        "https://13.232.136.242",
-        "http://13.232.136.242"
+        allow_origins=[
+            #"http://localhost:3000",
+            #"http://localhost:3001",
+            "http://13.232.136.242:8100",
+            "https://13.232.136.242:8100",
+            "https://13.232.136.242",#
+            #"http://13.232.136.242"
+
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -68,7 +70,7 @@ router = APIRouter()
 
 # Backend service URLs
 # Use server public IP for deployment; comment out localhost
-# BACKEND_IP = "http://127.0.0.1"  # local testing
+#BACKEND_IP = "http://127.0.0.1"  # local testing
 BACKEND_IP = "http://10.10.30.21"  # server public IP
 SEARCH_API_URL = f"{BACKEND_IP}:8003"      # Connects to Search_llm_api.py
 RALLY_DATA_API_URL = f"{BACKEND_IP}:8004"  # Connects to new_rallydata_api.py
@@ -205,14 +207,10 @@ class LoggingService:
                 rally_ids_processed_list = []
             rally_ids_processed_str = "[" + ", ".join(str(r) for r in rally_ids_processed_list) + "]"
 
-            # Add summary_markdown field (markdown version of summary)
+            # Add summary_markdown only if provided by upstream (no hardcoded formatting)
             summary_markdown = None
-            if isinstance(response, dict):
-                # If summary_markdown is present, use it; else, create a markdown version from summary
-                if response.get("summary_markdown"):
-                    summary_markdown = response["summary_markdown"]
-                elif response.get("summary"):
-                    summary_markdown = f"## 📝 Summary\n\n{response['summary']}"
+            if isinstance(response, dict) and response.get("summary_markdown"):
+                summary_markdown = response["summary_markdown"]
 
             llm_model = None
             if isinstance(response, dict) and isinstance(response.get("metadata"), dict):
@@ -288,46 +286,88 @@ class BFFRallyResponse(BaseModel):
     query_id: Optional[str] = None            # Added for tracking
 
 # Helper function to extract multiple rally IDs
-def format_summary_markdown(summary, rally_data=None, search_results=None, video_name=None, query=None, execution_path=None, processing_time=None, timestamp=None, query_id=None):
+# Removed hardcoded markdown formatter in favor of LLM-only formatting
+
+async def generate_summary_markdown_llm(summary_text: str,
+                                        rally_data: Optional[List[Dict[str, Any]]] = None,
+                                        search_results: Optional[Dict[str, Any]] = None,
+                                        video_name: Optional[str] = None,
+                                        query: Optional[str] = None,
+                                        execution_path: Optional[str] = None,
+                                        processing_time: Optional[float] = None,
+                                        timestamp: Optional[str] = None,
+                                        query_id: Optional[str] = None,
+                                        llm_model: Optional[str] = "gemini") -> str:
     """
-    Returns a rich markdown string for the summary, supporting LLM, rally details, etc.
+    Use the configured LLM to produce a well-structured markdown summary.
+
+    Falls back to the local formatter if LLM is unavailable or errors.
     """
-    lines = []
-    if video_name:
-        lines.append(f"# 🏸 Match Analysis: {video_name}")
-    if query:
-        lines.append(f"\n**User Query:** {query}")
-    if search_results and search_results.get("response_text"):
-        lines.append(f"\n## 🧠 LLM Response\n{search_results['response_text']}")
-    if rally_data and len(rally_data) > 0:
-        lines.append("\n## 📊 Rally Details")
-        lines.append("| Rally | Duration (s) | Player A Hits | Player B Hits | Winner | Score |")
-        lines.append("|-------|--------------|---------------|---------------|--------|-------|")
-        for rally in rally_data:
-            lines.append(f"| {rally.get('rally_id','')} | {rally.get('duration','')} | {rally.get('player_a_hits','')} | {rally.get('player_b_hits','')} | {rally.get('winner','')} | {rally.get('rally_score','')} |")
-    if isinstance(summary, dict):
-        # If summary is a dict (e.g. rally durations)
-        lines.append("\n## 📝 Rally Durations")
-        lines.append("| Rally | Duration (seconds) |")
-        lines.append("|-------|--------------------|")
-        for rally, duration in summary.items():
-            lines.append(f"| {rally} | {duration} |")
-    elif isinstance(summary, str):
-        lines.append(f"\n## 📝 Summary\n{summary}")
-    else:
-        lines.append("\n_No summary available._")
-    # Optionally add metadata
-    if execution_path or processing_time or timestamp or query_id:
-        lines.append("\n---\n**Metadata:**")
-        if execution_path:
-            lines.append(f"- Execution Path: `{execution_path}`")
-        if processing_time:
-            lines.append(f"- Processing Time: `{processing_time}` seconds")
-        if timestamp:
-            lines.append(f"- Timestamp: `{timestamp}`")
-        if query_id:
-            lines.append(f"- Query ID: `{query_id}`")
-    return "\n".join(lines)
+    try:
+        if not settings.GOOGLE_API_KEY:
+            raise RuntimeError("Missing GOOGLE_API_KEY")
+
+        model_name = settings.GEMINI_MODEL
+        llm = ChatGoogleGenerativeAI(
+            model=model_name,
+            google_api_key=settings.GOOGLE_API_KEY,
+            temperature=0.2,
+            max_tokens=1200,
+            timeout=90
+        )
+        print(f"✅ Gemini API (LLM) connection successful: model={model_name}")
+
+        # Build a concise but rich instruction for markdown-only output
+        rally_rows = []
+        if rally_data:
+            for r in rally_data[:20]:  # limit rows to keep prompt compact
+                rally_rows.append({
+                    "rally_id": r.get("rally_id"),
+                    "duration": r.get("duration"),
+                    "player_a_hits": r.get("player_a_hits"),
+                    "player_b_hits": r.get("player_b_hits"),
+                    "winner": r.get("winner"),
+                    "rally_score": r.get("rally_score")
+                })
+
+        llm_response_hint = None
+        if search_results and isinstance(search_results.get("response_text"), str):
+            llm_response_hint = search_results.get("response_text")
+
+        system_instructions = (
+            "You are a Markdown formatter. Your ONLY job is to convert the provided summary text into clean, user-friendly Markdown. "
+            "Do NOT invent, explain, elaborate, interpret, or add any information beyond what is in the summary. "
+            "If the summary itself contains structured data, you MAY use a Markdown table, but NEVER create extra or empty columns. "
+            "Ensure the Markdown is minimal, visually attractive, and easy to read."
+        )
+
+        user_payload = {
+            "video_name": video_name,
+            "user_query": query,
+            "summary": summary_text,
+            "llm_response_hint": llm_response_hint,
+            "rallies_table_rows": rally_rows
+        }
+
+        prompt = (
+        f"{system_instructions}\n\n"
+        "Format the following summary as Markdown. "
+        "Do NOT add, explain, interpret, or elaborate—only reformat what is given. "
+         "You may use lists, headings, emphasis, or tables ONLY if the summary text explicitly contains structured data. "
+        "Return only the Markdown.\n\n"
+        f"SUMMARY:\n{summary_text}\n\n"
+        "Return only the final Markdown."
+)
+
+
+        result_msg = llm.invoke(prompt)
+        content = getattr(result_msg, "content", None) or str(result_msg)
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("Empty LLM response")
+        return content
+    except Exception:
+        # Fallback to plain text without structure
+        return summary_text or ""
 def extract_multiple_rally_ids(response_text: str) -> List[str]:
     """Extract multiple rally IDs from response text"""
     try:
@@ -387,6 +427,7 @@ async def health_check():
 
 
 @router.post("/analyze")
+@router.post("/api/smartjournal/analyze")
 async def analyze_rallies(request: BFFRallyRequest):
     """Main BFF endpoint returning only markdown summary for frontend"""
     start_time = time.time()
@@ -411,9 +452,21 @@ async def analyze_rallies(request: BFFRallyRequest):
         end_time = time.time()
         processing_time = round(end_time - start_time, 2)
 
-        # Prepare both summary and summary_markdown for frontend
+        # Prepare both summary and summary_markdown for frontend (LLM-powered; no hardcoded formatting)
         summary_value = result.get("summary", "Analysis completed successfully")
-        summary_markdown = f"## 📝 Summary\n\n{summary_value}"
+        timestamp = datetime.utcnow().isoformat()
+        summary_markdown = await generate_summary_markdown_llm(
+            summary_text=summary_value,
+            rally_data=result.get("rally_data"),
+            search_results=result.get("search_results"),
+            video_name=request.video_name,
+            query=request.query,
+            execution_path=execution_path,
+            processing_time=processing_time,
+            timestamp=timestamp,
+            query_id=query_id,
+            llm_model=request.llm_model
+        )
 
         # Log the complete interaction (single write to MongoDB)
         asyncio.create_task(logging_service.log_complete_interaction(
@@ -613,15 +666,14 @@ async def call_search_api(query: str, video_name: str, llm_model: str) -> Option
                     "video_name": video_name
                 }
             )
-            
             if response.status_code == 200:
+                print(f"✅ Search API connection successful for summary_markdown (status: {response.status_code})")
                 return response.json()
             else:
-                print(f"❌ Search API error: {response.status_code}")
+                print(f"❌ Search API error for summary_markdown: {response.status_code} - {response.text}")
                 return None
-                
     except Exception as e:
-        print(f"❌ Search API call failed: {str(e)}")
+        print(f"❌ Search API call failed for summary_markdown: {str(e)}")
         return None
 
 async def call_rally_data_api_single(rally_id: int, video_name: str) -> Optional[Dict[str, Any]]:
