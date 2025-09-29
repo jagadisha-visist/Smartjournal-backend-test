@@ -434,7 +434,7 @@ async def health_check():
 
 
 @router.post("/analyze")
-@router.post("/api/smartjournal/analyze")
+@router.post("/smartjournal/analyze") # update this 
 async def analyze_rallies(request: BFFRallyRequest):
     """Main BFF endpoint returning only markdown summary for frontend"""
     start_time = time.time()

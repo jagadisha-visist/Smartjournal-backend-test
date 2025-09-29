@@ -15,9 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List, Union, Dict, Any
 import re
-import os
 import time
-import json
 
 # Initialize FastAPI app and router
 app = FastAPI(
@@ -208,7 +206,8 @@ async def route_to_gemini_agent(query: str, video_name: str) -> str:
         # Import and use the Gemini AI agent with absolute path
         try:
             import sys, os
-            ai_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../AI'))
+            ai_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../AI'))
+            print(f"[DEBUG] Absolute path for AI import: {ai_path}")
             if ai_path not in sys.path:
                 sys.path.insert(0, ai_path)
             from reactgg import agent_executor
@@ -407,6 +406,11 @@ app.include_router(router)
 # Run the API (for development)
 if __name__ == "__main__":
     import uvicorn
+    # ai_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../AI'))
+    # if ai_path not in sys.path:
+    #         sys.path.insert(0, ai_path)
+    # print(f"[DEBUG] Absolute path for AI import: {ai_path}")
+    #route_to_gemini_agent("longest rally", "video1")
     print("🚀 Starting Gemini-only Search API...")
     print("🤖 AI Model: Gemini (reactgg.py)")
     uvicorn.run(app, host="0.0.0.0", port=8003)
