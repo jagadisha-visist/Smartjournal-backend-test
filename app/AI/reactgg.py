@@ -60,6 +60,7 @@ import json
 # log_llm_usage import removed for API compatibility
 import time
 from typing import List
+import re
 
 # Import settings
 import sys
@@ -96,6 +97,29 @@ client = MongoClient(MONGO_CONNECTION_STRING)
 db = client[MONGO_DB_NAME]
 
 print("Successfully connected to MongoDB!")
+
+# Helper: robust video name extraction from free-form queries
+def extract_video_name_from_query(query: str, default: str = None) -> str:
+    """Extract a normalized video name like 'video3' from a user query.
+
+    Handles forms like: 'video3', 'video 3', 'video-3', 'video_3', 'Video:3', etc.
+    Returns the default when nothing is found.
+    """
+    try:
+        if not query:
+            return default
+        q = query.lower()
+        # Common pattern: video optionally separated by space/-,_,.,: then digits
+        m = re.search(r'video\s*[-_.:]?\s*(\d+)', q)
+        if m:
+            return f"video{m.group(1)}"
+        # Fallback: any contiguous videoN pattern
+        m2 = re.search(r'video(\d+)', q)
+        if m2:
+            return f"video{m2.group(1)}"
+        return default
+    except Exception:
+        return default
 
 # Custom rally-focused MongoDB tools using direct PyMongo
 @tool
@@ -1549,49 +1573,10 @@ def get_match_phases_analysis(query_description: str) -> str:
     """Analyze match phases and win percentages. Use this tool for queries like 'win percentage in each phase', 'phase analysis', 'match phases', 'phases of the match', 'phase breakdown', 'win rates by phase', 'phase performance', 'match phase analysis', 'What is the win percentage in each phase?', 'phase win rates', 'match phase win percentages', 'What is the win percentage in each phase'."""
     try:
         # Extract video name from query (e.g., "For video2: phase analysis")
-        query_lower = query_description.lower()
-        video_name = "video1"  # Default fallback
-        
-        print(f"DEBUG: Original query: '{query_description}'")
-        print(f"DEBUG: Query lower: '{query_lower}'")
-        
-        if "for video" in query_lower:
-            # Extract video name from query
-            import re
-            video_match = re.search(r'for (video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-                print(f"DEBUG: Found video name (lowercase): {video_name}")
-        elif "For video" in query_description:
-            # Handle case where "For" is capitalized
-            import re
-            video_match = re.search(r'For (video\d+)', query_description)
-            if video_match:
-                video_name = video_match.group(1)
-                print(f"DEBUG: Found video name (capitalized): {video_name}")
-        elif "in video" in query_lower:
-            # Handle "in video5" format
-            import re
-            video_match = re.search(r'in (video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-                print(f"DEBUG: Found video name (in format): {video_name}")
-        elif query_lower.startswith("video"):
-            # Handle case where query starts with video name (e.g., "video26 phase analysis")
-            import re
-            video_match = re.search(r'^(video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-                print(f"DEBUG: Found video name (query start): {video_name}")
-        else:
-            # Try to find any video pattern in the query
-            import re
-            video_match = re.search(r'(video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-                print(f"DEBUG: Found video name (general pattern): {video_name}")
-        
-        print(f"DEBUG: Final video name being used: {video_name}")
+        video_name = extract_video_name_from_query(query_description, default=None)
+        if not video_name:
+            return "Please specify the video name in your query (e.g., 'video3')."
+        print(f"DEBUG: Extracted video_name for phase analysis: {video_name}")
         
         # Get all rallies from rally_inference collection for specific video
         rally_collection = db.rally_inference
@@ -1903,35 +1888,70 @@ def get_best_rallies(query_description: str) -> str:
             player_focus = "both"
         
         # Extract video name from query (e.g., "For video2: Which were player A's best rallies?")
-        video_name = "video1"  # Default fallback
-        if "for video" in query_lower:
-            # Extract video name from query - more robust pattern
-            import re
-            video_match = re.search(r'for (video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-        elif "For video" in query_description:
-            import re
-            video_match = re.search(r'For (video\d+)', query_description)
-            if video_match:
-                video_name = video_match.group(1)
-        elif query_lower.startswith("video"):
-            import re
-            video_match = re.search(r'^(video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
+        video_name = extract_video_name_from_query(query_description, default=None)
+        if not video_name:
+            return "Please specify the video name in your query (e.g., 'video3')."
         
         # Get rally data from MongoDB
         rally_collection = db.rally_inference
+        # Debug: log raw query and extracted video_name
+        try:
+            print(f"[DEBUG] get_best_and_worst_rallies - raw_query: {query_description}")
+            print(f"[DEBUG] get_best_and_worst_rallies - extracted video_name: {video_name}")
+        except Exception:
+            pass
         match_doc = rally_collection.find_one({"match_id": video_name})
-        
+        # Debug: log whether match_doc found and some sample data
+        try:
+            if match_doc:
+                loaded_id = match_doc.get('match_id')
+                rallies_sample = [r.get('rally_id') for r in match_doc.get('rallies', [])[:5]]
+                print(f"[DEBUG] get_best_and_worst_rallies - found match_doc.match_id={loaded_id}, rally_count={len(match_doc.get('rallies', []))}, sample_ids={rallies_sample}")
+            else:
+                # show available matches
+                available = [d.get('match_id') for d in rally_collection.find({}, {"match_id":1})]
+                print(f"[DEBUG] get_best_and_worst_rallies - no match_doc found for {video_name}. available matches={available}")
+        except Exception:
+            pass
+
+        # Debug: log which video_name was detected
+        try:
+            print(f"[DEBUG] get_best_and_worst_rallies: detected video_name={video_name}")
+        except Exception:
+            pass
+
         if not match_doc:
             available_matches = []
             for doc in rally_collection.find({}, {"match_id": 1}):
                 available_matches.append(doc.get('match_id'))
-            return f"Match '{video_name}' not found. Available matches: {', '.join(available_matches)}"
+            # Numeric fallback: map numeric suffix to any available match containing that number
+            try:
+                num_m = re.search(r'(\d+)', str(query_description))
+                if num_m:
+                    num = num_m.group(1)
+                    candidate = next((m for m in available_matches if m and num in str(m)), None)
+                    if candidate:
+                        print(f"[DEBUG] get_best_rallies - numeric fallback matched candidate={candidate} for num={num}")
+                        match_doc = rally_collection.find_one({"match_id": candidate})
+            except Exception:
+                pass
+
+            if not match_doc:
+                # Debug: show available matches to help diagnose mismatch
+                try:
+                    print(f"[DEBUG] get_best_rallies: available matches={available_matches}")
+                except Exception:
+                    pass
+                return f"Match '{video_name}' not found. Available matches: {', '.join(available_matches)}"
         
         all_rallies = match_doc.get('rallies', [])
+        # Debug: log loaded match_id and sample rally ids
+        try:
+            loaded_match_id = match_doc.get('match_id')
+            sample_ids = [r.get('rally_id') for r in all_rallies[:5]]
+            print(f"[DEBUG] get_best_and_worst_rallies: loaded match_id={loaded_match_id}, rally_count={len(all_rallies)}, sample_rally_ids={sample_ids}")
+        except Exception:
+            pass
         
         # Filter out rallies without proper data
         valid_rallies = []
@@ -2115,8 +2135,12 @@ def compare_rallies(query_description: str) -> str:
                 comparison_results.append(f"Rally {rally_id}: NOT FOUND")
                 continue
             
-            # Get shot data for this rally
-            shots = list(shot_collection.find({"RallyID": rally_id}))
+            # Get shot data for this rally - restrict by match/video to avoid mixing rallies across matches
+            shots_query = {"RallyID": rally_id}
+            if found_match_id:
+                # Defensive: match id might be stored under different keys in shot docs
+                shots_query = {"$and": [ {"RallyID": rally_id}, {"$or": [{"video_id": found_match_id}, {"match_id": found_match_id}, {"MatchID": found_match_id}]} ]}
+            shots = list(shot_collection.find(shots_query))
             
             # Build rally summary
             summary = f"RALLY {rally_id}:\n"
@@ -2164,6 +2188,8 @@ def compare_rallies(query_description: str) -> str:
                 for rally in doc.get('rallies', []):
                     if rally.get('rally_id') == rally_id:
                         rally_data = rally
+                        # capture which match this rally belongs to so shot queries can be scoped
+                        found_match_id = doc.get('match_id')
                         break
                 if rally_data:
                     break
@@ -2172,8 +2198,11 @@ def compare_rallies(query_description: str) -> str:
                 result += f"Rally {rally_id} was not found in the data. "
                 continue
             
-            # Get shot data
-            shots = list(shot_collection.find({"RallyID": rally_id}))
+            # Get shot data - scope by match id (if available) to avoid cross-match results
+            shots_query = {"RallyID": rally_id}
+            if 'found_match_id' in locals() and found_match_id:
+                shots_query = {"$and": [ {"RallyID": rally_id}, {"$or": [{"video_id": found_match_id}, {"match_id": found_match_id}, {"MatchID": found_match_id}]} ]}
+            shots = list(shot_collection.find(shots_query))
             
             # Build paragraph
             duration = rally_data.get('duration_s', 0)
@@ -2235,23 +2264,10 @@ def get_worst_rallies(query_description: str) -> str:
             # Default to both players if unclear
             player_focus = "both"
         
-        # Extract video name from query
-        video_name = "video1"  # Default fallback
-        if "for video" in query_lower:
-            import re
-            video_match = re.search(r'for (video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-        elif "For video" in query_description:
-            import re
-            video_match = re.search(r'For (video\d+)', query_description)
-            if video_match:
-                video_name = video_match.group(1)
-        elif query_lower.startswith("video"):
-            import re
-            video_match = re.search(r'^(video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
+        # Extract video name from query (robust detection)
+        video_name = extract_video_name_from_query(query_description, default=None)
+        if not video_name:
+            return "Please specify the video name in your query (e.g., 'video3')."
         
         # Get rally data from MongoDB
         rally_collection = db.rally_inference
@@ -2261,7 +2277,23 @@ def get_worst_rallies(query_description: str) -> str:
             available_matches = []
             for doc in rally_collection.find({}, {"match_id": 1}):
                 available_matches.append(doc.get('match_id'))
-            return f"Match '{video_name}' not found. Available matches: {', '.join(available_matches)}"
+            # Numeric fallback: if query mentions a number (e.g., 'video3') try to find any available match containing that number
+            try:
+                num_m = re.search(r'(\d+)', str(query_description))
+                if num_m:
+                    num = num_m.group(1)
+                    candidate = next((m for m in available_matches if m and num in str(m)), None)
+                    if candidate:
+                        try:
+                            print(f"[DEBUG] get_best_and_worst_rallies - numeric fallback matched candidate={candidate} for num={num}")
+                        except Exception:
+                            pass
+                        match_doc = rally_collection.find_one({"match_id": candidate})
+            except Exception:
+                pass
+
+            if not match_doc:
+                return f"Match '{video_name}' not found. Available matches: {', '.join(available_matches)}"
         
         all_rallies = match_doc.get('rallies', [])
         
@@ -2361,22 +2393,9 @@ def get_best_and_worst_rallies(query_description: str) -> str:
             player_focus = "both"
         
         # Extract video name from query
-        video_name = "video1"  # Default fallback
-        if "for video" in query_lower:
-            import re
-            video_match = re.search(r'for (video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
-        elif "For video" in query_description:
-            import re
-            video_match = re.search(r'For (video\d+)', query_description)
-            if video_match:
-                video_name = video_match.group(1)
-        elif query_lower.startswith("video"):
-            import re
-            video_match = re.search(r'^(video\d+)', query_lower)
-            if video_match:
-                video_name = video_match.group(1)
+        video_name = extract_video_name_from_query(query_description, default=None)
+        if not video_name:
+            return "Please specify the video name in your query (e.g., 'video3')."
         
         # Get rally data from MongoDB
         rally_collection = db.rally_inference
@@ -2524,7 +2543,7 @@ def analyze_match_loss_factors(query_description: str) -> str:
             actual_winner = "B"
             actual_loser = "A"
         else:
-            return f"This match ended in a tie ({player_1_score}-{player_2_score}). Neither player lost."
+            return f"Final Answer: This match ended in a tie ({player_1_score}-{player_2_score}). Neither player lost."
         
         # Check if user is asking about the correct player
         if player != actual_loser:
@@ -2792,7 +2811,7 @@ def analyze_match_win_factors(query_description: str) -> str:
             actual_winner = "B"
             actual_loser = "A"
         else:
-            return f"This match ended in a tie ({player_1_score}-{player_2_score}). Neither player won."
+            return f"Final Answer: This match ended in a tie ({player_1_score}-{player_2_score}). Neither player won."
         
         # Check if user is asking about the correct player
         if player != actual_winner:
@@ -2998,7 +3017,7 @@ def analyze_match_loss_factors(query_description: str) -> str:
             actual_winner = "B"
             actual_loser = "A"
         else:
-            return f"This match ended in a tie ({player_1_score}-{player_2_score}). Neither player lost."
+            return f"Final Answer: This match ended in a tie ({player_1_score}-{player_2_score}). Neither player lost."
         
         # Check if user is asking about the correct player
         if player != actual_loser:
@@ -3186,7 +3205,7 @@ def analyze_match_win_factors(query_description: str) -> str:
             actual_winner = "B"
             actual_loser = "A"
         else:
-            return f"This match ended in a tie ({player_1_score}-{player_2_score}). Neither player won."
+            return f"Final Answer: This match ended in a tie ({player_1_score}-{player_2_score}). Neither player won."
         
         # Check if user is asking about the correct player
         if player != actual_winner:
