@@ -73,8 +73,8 @@ router = APIRouter()
 
 # Backend service URLs
 # Use server public IP for deployment; comment out localhost
-BACKEND_IP = "http://127.0.0.1"  # local testing
-#BACKEND_IP = "http://10.10.30.21"  # server public IP
+#BACKEND_IP = "http://127.0.0.1"  # local testing
+BACKEND_IP = "http://10.10.30.21"  # server public IP
 SEARCH_API_URL = f"{BACKEND_IP}:8003"      # Connects to Search_llm_api.py
 RALLY_DATA_API_URL = f"{BACKEND_IP}:8004"  # Connects to new_rallydata_api.py
 
