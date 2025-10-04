@@ -299,7 +299,7 @@ Players: {match_info['players']}"""
                     return f"Total distance covered by Player B in {video_name}: {total_distance:.2f} meters"
                 else:
                     return f"Total distance covered by Player B: {total_distance:.2f} meters"
-
+            
             elif "player a" in query_description.lower() or "player_1" in query_description.lower():
                 total_distance = 0.0
                 for doc in rally_collection.find():
@@ -312,7 +312,7 @@ Players: {match_info['players']}"""
                     return f"Total distance covered by Player A in {video_name}: {total_distance:.2f} meters"
                 else:
                     return f"Total distance covered by Player A: {total_distance:.2f} meters"
-
+            
             else:
                 # Both players
                 total_distance_a = 0.0
@@ -1730,11 +1730,11 @@ def get_rally_summary(rally_id: str) -> str:
                 return "Error: Please provide both video name and rally id, e.g. 'video11 RALLY 9' or 'video11|9'"
             video_name = match.group(1)
             rally_id = int(match.group(2))
-
+        
         # Get rally data from rally_inference collection
         rally_collection = db.rally_inference
         shot_collection = db.rally_details
-
+        
         # Ball type mapping - handle integers, strings, and floats
         ball_types = {
             1: "Short serve", 2: "Long serve", 3: "Clear", 4: "Drive",
@@ -1746,12 +1746,12 @@ def get_rally_summary(rally_id: str) -> str:
             "1.0": "Short serve", "2.0": "Long serve", "3.0": "Clear", "4.0": "Drive",
             "5.0": "Smash", "6.0": "Net shot", "7.0": "Drop shot", "8.0": "Lift", "9.0": "Push shot"
         }
-
+        
         # Find rally in rally_inference collection for the specified video only
         rally_data = None
         match_info = {}
         found_match_id = None
-
+        
         doc = rally_collection.find_one({'match_id': video_name})
         if doc:
             for rally in doc.get('rallies', []):
@@ -1764,18 +1764,18 @@ def get_rally_summary(rally_id: str) -> str:
                         'location': doc.get('location', 'Not specified'),
                         'date': doc.get('date', 'Not specified')
                     }
-                    break
-
+                break
+        
         if not rally_data:
             return f"Rally {rally_id} not found in video {video_name}."
-
+        
         # Get shot data for this rally
         shots = list(shot_collection.find({"RallyID": rally_id, "match_id": video_name}))
-
+        
         # Build comprehensive summary
         summary = f"RALLY {rally_id} SUMMARY\n"
         summary += "=" * 50 + "\n\n"
-
+        
         # Basic rally info
         summary += f"Match: {match_info['match_id']}\n"
         summary += f"Location: {match_info['location']}\n"
@@ -1919,7 +1919,7 @@ def get_best_rallies(query_description: str) -> str:
             print(f"[DEBUG] get_best_and_worst_rallies: detected video_name={video_name}")
         except Exception:
             pass
-
+        
         if not match_doc:
             available_matches = []
             for doc in rally_collection.find({}, {"match_id": 1}):
@@ -1942,7 +1942,7 @@ def get_best_rallies(query_description: str) -> str:
                     print(f"[DEBUG] get_best_rallies: available matches={available_matches}")
                 except Exception:
                     pass
-                return f"Match '{video_name}' not found. Available matches: {', '.join(available_matches)}"
+            return f"Match '{video_name}' not found. Available matches: {', '.join(available_matches)}"
         
         all_rallies = match_doc.get('rallies', [])
         # Debug: log loaded match_id and sample rally ids
@@ -2074,34 +2074,32 @@ def compare_rallies(query_description: str) -> str:
         # Extract rally IDs - require explicit "rally" prefix
         import re
         
-        # First, extract video numbers to exclude them from rally ID detection
-        video_numbers = set()
-        if "video" in query_lower:
-            video_matches = re.findall(r'video(\d+)', query_lower)
-            video_numbers = set(video_matches)
-        
         # Only look for rally IDs with explicit "rally" prefix
-        rally_matches = re.findall(r'rally\s+(\d+)', query_lower)
+        # Use word boundary to ensure we match complete "rally" words
+        rally_matches = re.findall(r'\brally\s+(\d+)', query_lower)
         
         # Additional patterns for different formats
         if len(rally_matches) < 2:
-            # Try "rallies" plural form
-            rally_matches.extend(re.findall(r'rallies\s+(\d+)', query_lower))
+            # Try "rallies" plural form with comma-separated numbers
+            rallies_matches = re.findall(r'\brallies\s+(\d+(?:,\s*\d+)*)', query_lower)
+            for match in rallies_matches:
+                if ',' in match:
+                    rally_matches.extend([x.strip() for x in match.split(',')])
+                else:
+                    rally_matches.append(match)
         
         if len(rally_matches) < 2:
             # Try comma-separated rally numbers
-            rally_matches.extend(re.findall(r'rally\s+(\d+(?:,\s*\d+)*)', query_lower))
+            comma_matches = re.findall(r'\brally\s+(\d+(?:,\s*\d+)*)', query_lower)
             # Split comma-separated values
-            expanded_matches = []
-            for match in rally_matches:
+            for match in comma_matches:
                 if ',' in match:
-                    expanded_matches.extend([x.strip() for x in match.split(',')])
+                    rally_matches.extend([x.strip() for x in match.split(',')])
                 else:
-                    expanded_matches.append(match)
-            rally_matches = expanded_matches
+                    rally_matches.append(match)
         
-        # Filter out any video numbers that might have been captured
-        rally_matches = [x for x in rally_matches if x not in video_numbers]
+        # Since we're requiring explicit "rally" prefix, we don't need to filter out video numbers
+        # The explicit prefix ensures we only get rally IDs, not video numbers
         
         # Remove duplicates while preserving order
         seen = set()
@@ -2150,7 +2148,7 @@ def compare_rallies(query_description: str) -> str:
             print(f"[DEBUG] compare_rallies: query='{query_description}' video_name={video_name} rally_ids={rally_id_list}")
         except Exception:
             pass
-
+        
         comparison_results = []
         # Store found rally data and its match context to avoid re-scanning and leaking variables
         rally_infos = {}
@@ -2158,7 +2156,7 @@ def compare_rallies(query_description: str) -> str:
         query_filter = {}
         if video_name:
             query_filter["match_id"] = video_name
-
+        
         for rally_id in rally_id_list:
             rally_data = None
             found_match_id = None
@@ -2178,11 +2176,11 @@ def compare_rallies(query_description: str) -> str:
                         break
                 if rally_data:
                     break
-
+            
             if not rally_data:
                 comparison_results.append(f"Rally {rally_id}: NOT FOUND")
                 continue
-
+            
             # Save rally info for later reuse
             rally_infos[rally_id] = {
                 'rally_data': rally_data,
@@ -2202,7 +2200,7 @@ def compare_rallies(query_description: str) -> str:
             summary += f"- Distance A: {rally_data.get('dist_A_m', 0):.2f}m, B: {rally_data.get('dist_B_m', 0):.2f}m\n"
             hits_count = rally_data.get('hits_count', {})
             summary += f"- Hits A: {hits_count.get('A', 0)}, B: {hits_count.get('B', 0)}\n"
-
+            
             try:
                 print(f"[DEBUG] compare_rallies: rally={rally_id} found_match_id={found_match_id} shots_found={len(shots)} shots_query={shots_query}")
             except Exception:
@@ -2218,7 +2216,7 @@ def compare_rallies(query_description: str) -> str:
                 summary += f"- Shot types: {dict(shot_types)}\n"
             else:
                 summary += "- Shot types: No data available\n"
-
+            
             comparison_results.append(summary)
         
         # Build paragraph comparison
@@ -2237,7 +2235,7 @@ def compare_rallies(query_description: str) -> str:
             if not info:
                 result += f"Rally {rally_id} was not found in the data. "
                 continue
-
+            
             rally_data = info['rally_data']
             found_match_id = info.get('found_match_id')
 
@@ -2254,10 +2252,10 @@ def compare_rallies(query_description: str) -> str:
             hits_count = rally_data.get('hits_count', {})
             hits_a = hits_count.get('A', 0)
             hits_b = hits_count.get('B', 0)
-
+            
             result += f"Rally {rally_id} lasted {duration:.2f} seconds and was won by Player {winner}. "
             result += f"Player A covered {dist_a:.2f} meters with {hits_a} hits, while Player B covered {dist_b:.2f} meters with {hits_b} hits. "
-
+            
             if shots:
                 shot_types = {}
                 for shot in shots:
@@ -2268,7 +2266,7 @@ def compare_rallies(query_description: str) -> str:
                 if shot_types:
                     shot_list = [f"{count} {shot}" for shot, count in shot_types.items()]
                     result += f"The rally featured {', '.join(shot_list)}. "
-
+            
             result += " "
         
         # Add comparison insights
