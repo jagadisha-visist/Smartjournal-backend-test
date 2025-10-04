@@ -2057,7 +2057,8 @@ def get_best_rallies(query_description: str) -> str:
 
 @tool
 def compare_rallies(query_description: str) -> str:
-    """Compare two or more rallies. Describe what you want to compare (e.g., 'rally 5 and 10', 'rallies 3,7,12 in video26')."""
+    """Compare two or more rallies. REQUIRES explicit 'rally' prefix for all rally IDs. 
+    Examples: 'rally 5 and 10', 'rallies 3,7,12 in video26', 'rally 1, rally 5, rally 10 in video1'."""
     try:
         # Parse query for rally IDs and video name
         query_lower = query_description.lower()
@@ -2070,25 +2071,63 @@ def compare_rallies(query_description: str) -> str:
             if video_match:
                 video_name = video_match.group(1)
         
-        # Extract rally IDs (prefer explicit 'rally' mentions; fallback to numbers excluding the video number)
+        # Extract rally IDs - require explicit "rally" prefix
         import re
-        rally_matches = re.findall(r'rally\s*#?\s*(\d+)', query_lower)
+        
+        # First, extract video numbers to exclude them from rally ID detection
+        video_numbers = set()
+        if "video" in query_lower:
+            video_matches = re.findall(r'video(\d+)', query_lower)
+            video_numbers = set(video_matches)
+        
+        # Only look for rally IDs with explicit "rally" prefix
+        rally_matches = re.findall(r'rally\s+(\d+)', query_lower)
+        
+        # Additional patterns for different formats
         if len(rally_matches) < 2:
-            # Fallback: collect all numbers but exclude the video number if present
-            all_numbers = re.findall(r'(\d+)', query_lower)
-            video_digits = None
-            if video_name:
-                m = re.search(r'video\s*#?\s*(\d+)', video_name)
-                if m:
-                    video_digits = m.group(1)
-            rally_matches = [x for x in all_numbers if x != video_digits]
-
+            # Try "rallies" plural form
+            rally_matches.extend(re.findall(r'rallies\s+(\d+)', query_lower))
+        
+        if len(rally_matches) < 2:
+            # Try comma-separated rally numbers
+            rally_matches.extend(re.findall(r'rally\s+(\d+(?:,\s*\d+)*)', query_lower))
+            # Split comma-separated values
+            expanded_matches = []
+            for match in rally_matches:
+                if ',' in match:
+                    expanded_matches.extend([x.strip() for x in match.split(',')])
+                else:
+                    expanded_matches.append(match)
+            rally_matches = expanded_matches
+        
+        # Filter out any video numbers that might have been captured
+        rally_matches = [x for x in rally_matches if x not in video_numbers]
+        
+        # Remove duplicates while preserving order
+        seen = set()
+        unique_rally_matches = []
+        for match in rally_matches:
+            if match not in seen:
+                seen.add(match)
+                unique_rally_matches.append(match)
+        rally_matches = unique_rally_matches
+        
         if not rally_matches:
-            return "Please specify rally IDs to compare (e.g., 'rally 5 and 10', 'rallies 3,7,12')."
-
-        rally_id_list = [int(x) for x in rally_matches]
+            return "Please specify rally IDs to compare with explicit 'rally' prefix (e.g., 'rally 5 and 10', 'rallies 3,7,12 in video26')."
+        
+        # Validate that all rally IDs are valid numbers
+        try:
+            rally_id_list = [int(x) for x in rally_matches]
+        except ValueError as e:
+            return f"Invalid rally ID format detected. Please ensure all rally IDs are valid numbers with 'rally' prefix (e.g., 'rally 5 and 10'). Error: {str(e)}"
+        
         if len(rally_id_list) < 2:
-            return "Please provide at least 2 rally IDs to compare (e.g., 'rally 5 and 10')."
+            return "Please provide at least 2 rally IDs to compare with explicit 'rally' prefix (e.g., 'rally 5 and 10')."
+        
+        # Validate rally ID ranges (assuming reasonable range)
+        invalid_ids = [rid for rid in rally_id_list if rid <= 0 or rid > 1000]
+        if invalid_ids:
+            return f"Invalid rally ID(s) detected: {invalid_ids}. Rally IDs should be positive numbers between 1 and 1000."
         
         # Get rally data from rally_inference collection
         rally_collection = db.rally_inference
