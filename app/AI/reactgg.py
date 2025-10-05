@@ -2058,7 +2058,7 @@ def get_best_rallies(query_description: str) -> str:
 @tool
 def compare_rallies(query_description: str) -> str:
     """Compare two or more rallies. REQUIRES explicit 'rally' prefix for all rally IDs. 
-    Examples: 'rally 1 and rally3 ', 'rally 5 and 10', 'rallies 3,7,12 in video26', 'rally 1, rally 5, rally 10 in video1'."""
+    Examples: 'rally 1 and rally 5 in video 5', 'rally 5 and 10', 'rallies 3,7,12 in video26', 'rally 1, rally 5, rally 10 in video1'."""
     try:
         # Parse query for rally IDs and video name
         query_lower = query_description.lower()
@@ -2067,9 +2067,11 @@ def compare_rallies(query_description: str) -> str:
         video_name = None
         if "video" in query_lower:
             import re
-            video_match = re.search(r'(?:in|for)\s+(video\d+)', query_lower)
+            # Handle both "video5" and "video 5" formats
+            video_match = re.search(r'(?:in|for)\s+(video\s*\d+)', query_lower)
             if video_match:
-                video_name = video_match.group(1)
+                # Clean up the video name to standardize format (remove spaces)
+                video_name = re.sub(r'video\s*', 'video', video_match.group(1))
         
         # Extract rally IDs - require explicit "rally" prefix
         import re
