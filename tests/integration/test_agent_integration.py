@@ -189,3 +189,4 @@ class TestRealWorldScenarios:
         for func, query in zip(functions, queries):
             result = func(query)
             assert isinstance(result, str), f"Player analysis query '{query}' should work"
+

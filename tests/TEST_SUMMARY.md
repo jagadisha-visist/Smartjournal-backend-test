@@ -215,3 +215,4 @@ pytest tests/ --cov=app.AI.reactgg --cov-report=html
 10. ✅ **Performance and load testing**
 
 The test suite is **production-ready** and provides **complete coverage** of your ReactGG implementation, including the main function that calls the LLM for different queries! 🎉
+
