@@ -57,6 +57,50 @@ class TestGetRallySummary:
         result = get_rally_summary("video1|999")
         assert "Error" in result or "not found" in result.lower(), \
             "Should return error when rally not found"
+    
+    @patch('reactgg.db')
+    def test_get_rally_summary_new_format(self, mock_db, sample_rally_data):
+        """Test get_rally_summary with new 'rally X in video Y' format."""
+        mock_db.rally_inference.find_one.return_value = sample_rally_data
+        # Mock the rally_details collection for shot data
+        mock_db.rally_details.find.return_value = []
+        
+        from reactgg import get_rally_summary
+        
+        test_cases = [
+            "rally 1 in video1",
+            "rally 1 in video 1",  # with spaces
+            "rally 14 in video1", 
+            "rally 5 in video26",
+            "RALLY 1 IN VIDEO1",  # uppercase
+            "rally 2 in video 1"   # spaces in video name
+        ]
+        
+        for query in test_cases:
+            result = get_rally_summary(query)
+            assert isinstance(result, str), f"Query '{query}' should return string"
+            # Should not return format error for valid new format
+            assert "Please use format" not in result, f"Query '{query}' should not return format error"
+    
+    @patch('reactgg.db')
+    def test_get_rally_summary_new_format_invalid(self, mock_db):
+        """Test get_rally_summary with invalid new format inputs."""
+        from reactgg import get_rally_summary
+        
+        test_cases = [
+            "rally 1",  # missing video
+            "video1",   # missing rally
+            "rally in video1",  # missing rally number
+            "rally 1 in",  # missing video name
+            "details of rally 3",  # missing video (old format that should still work)
+        ]
+        
+        for query in test_cases:
+            result = get_rally_summary(query)
+            assert isinstance(result, str), f"Query '{query}' should return string"
+            # Should return error for invalid format
+            assert "Error" in result or "Please use format" in result, \
+                f"Query '{query}' should return format error"
 
 class TestGetBestRallies:
     """Test cases for get_best_rallies function."""

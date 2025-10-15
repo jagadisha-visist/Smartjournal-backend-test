@@ -1716,20 +1716,47 @@ def get_match_phases_analysis(query_description: str) -> str:
 
 @tool
 def get_rally_summary(rally_id: str) -> str:
-    """Get comprehensive summary for a specific rally in a specific video. Pass both video_name and rally_id as 'video_name|rally_id'."""
+    """Get comprehensive summary for a specific rally in a specific video. 
+    
+    Input format: 'rally X in video Y' (where X is rally number, Y is video name)
+    Examples: 'rally 1 in video1', 'rally 14 in video1', 'rally 5 in video26'
+    
+    The function handles spaces in the format: 'rally 1 in video 1' also works."""
     try:
-        # Accept input as 'video_name|rally_id' or 'video_name RALLY rally_id'
+        # Parse input in the format "rally X in video Y" with flexible spacing
         import re
-        if '|' in rally_id:
-            video_name, rally_id = rally_id.split('|', 1)
-            video_name = video_name.strip()
-            rally_id = int(rally_id.strip())
+        
+        # Primary pattern: "rally X in video Y" (handles spaces)
+        rally_pattern = r'rally\s+(\d+)\s+in\s+(video\s*[a-zA-Z0-9]*)'
+        match = re.search(rally_pattern, rally_id, re.IGNORECASE)
+        
+        if match:
+            rally_id = int(match.group(1).strip())
+            video_name = match.group(2).strip()
+            # Normalize video name by removing spaces (video 1 -> video1)
+            video_name = video_name.replace(' ', '')
         else:
-            match = re.match(r"([\w-]+)[\s,]*RALLY[\s,]*(\d+)", rally_id, re.IGNORECASE)
-            if not match:
-                return "Error: Please provide both video name and rally id, e.g. 'video11 RALLY 9' or 'video11|9'"
-            video_name = match.group(1)
-            rally_id = int(match.group(2))
+            # Fallback patterns for backward compatibility
+            # Handle the problematic agent format: "video_name|rally_id=video1|14"
+            if 'video_name|rally_id=' in rally_id:
+                match = re.search(r'video_name\|rally_id=([^|]+)\|(\d+)', rally_id)
+                if match:
+                    video_name = match.group(1).strip()
+                    rally_id = int(match.group(2).strip())
+                else:
+                    return "Error: Invalid input format. Use 'rally 1 in video1' format."
+            # Handle pipe format: "video1|14"
+            elif '|' in rally_id:
+                video_name, rally_id = rally_id.split('|', 1)
+                video_name = video_name.strip()
+                rally_id = int(rally_id.strip())
+            # Handle old RALLY format: "video1 RALLY 14"
+            else:
+                match = re.match(r"([\w-]+)[\s,]*RALLY[\s,]*(\d+)", rally_id, re.IGNORECASE)
+                if not match:
+                    return "Error: Please use format 'rally X in video Y' (e.g., 'rally 1 in video1')"
+                video_name = match.group(1)
+                rally_id = int(match.group(2))
         
         # Get rally data from rally_inference collection
         rally_collection = db.rally_inference
@@ -1764,13 +1791,13 @@ def get_rally_summary(rally_id: str) -> str:
                         'location': doc.get('location', 'Not specified'),
                         'date': doc.get('date', 'Not specified')
                     }
-                break
+                    break
         
         if not rally_data:
             return f"Rally {rally_id} not found in video {video_name}."
         
         # Get shot data for this rally
-        shots = list(shot_collection.find({"RallyID": rally_id, "match_id": video_name}))
+        shots = list(shot_collection.find({"RallyID": rally_id, "video_id": video_name}))
         
         # Build comprehensive summary
         summary = f"RALLY {rally_id} SUMMARY\n"
