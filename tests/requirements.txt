@@ -1,0 +1,14 @@
+# Test dependencies for reactgg.py test suite
+pytest>=7.0.0
+pytest-cov>=4.0.0
+pytest-mock>=3.10.0
+pytest-xdist>=3.0.0  # For parallel test execution
+pytest-html>=3.1.0   # For HTML test reports
+pytest-benchmark>=4.0.0  # For performance testing
+
+# Additional testing utilities
+mock>=4.0.0
+coverage>=7.0.0
+freezegun>=1.2.0  # For time-based testing
+responses>=0.23.0  # For HTTP request mocking
+
