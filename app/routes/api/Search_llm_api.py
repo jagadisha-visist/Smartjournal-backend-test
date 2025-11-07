@@ -6,16 +6,30 @@ API Flow:
 BFF API → Search API → Gemini AI Agent → MongoDB → Parse Response → BFF API
 
 Supported LLM Model:
-- gemini: routes to reactgg.py
+- gemini: routes to reactgg_sc.py
 """
 
 from fastapi import FastAPI, APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Optional, List, Union, Dict, Any
+from typing import Optional, List, Union, Dict, Any, TYPE_CHECKING
 import re
 import time
+import sys
+import os
+
+# Add AI directory to path for type checking and IDE support
+_ai_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../AI'))
+if _ai_path not in sys.path:
+    sys.path.insert(0, _ai_path)
+
+# Type checking import for IDE support
+if TYPE_CHECKING:
+    try:
+        from reactgg_sc import agent_executor  # type: ignore
+    except ImportError:
+        pass  # Runtime import handled in function
 
 # Initialize FastAPI app and router
 app = FastAPI(
@@ -62,7 +76,7 @@ async def health_check():
             "model": "gemini",
             "endpoints": ["/search", "/search-extended", "/docs"],
             "connected_to": "MongoDB rally_inference collection",
-            "ai_agent": "reactgg.py (Google Gemini Flash)"
+            "ai_agent": "reactgg_sc.py (Google Gemini Flash)"
         }
     )
 
@@ -203,14 +217,10 @@ async def route_to_gemini_agent(query: str, video_name: str) -> str:
         # Enhanced query with better context
         enhanced_query = f"Video: {video_name} - Query: {query}"
         
-        # Import and use the Gemini AI agent with absolute path
+        # Import and use the Gemini AI agent
+        # Path is already added at module level for IDE support
         try:
-            import sys, os
-            ai_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../AI'))
-            print(f"[DEBUG] Absolute path for AI import: {ai_path}")
-            if ai_path not in sys.path:
-                sys.path.insert(0, ai_path)
-            from reactgg import agent_executor
+            from reactgg_sc import agent_executor  # type: ignore
             print("✅ Successfully imported Gemini agent")
         except ImportError as e:
             print(f"❌ Failed to import reactgg: {e}")
@@ -412,5 +422,5 @@ if __name__ == "__main__":
     # print(f"[DEBUG] Absolute path for AI import: {ai_path}")
     #route_to_gemini_agent("longest rally", "video1")
     print("🚀 Starting Gemini-only Search API...")
-    print("🤖 AI Model: Gemini (reactgg.py)")
+    print("🤖 AI Model: Gemini (reactgg_sc.py)")
     uvicorn.run(app, host="0.0.0.0", port=8003)
