@@ -1,5 +1,6 @@
 {
     "python.analysis.extraPaths": [
+        "${workspaceFolder}/app/AI",
         "./app/AI"
     ]
 }

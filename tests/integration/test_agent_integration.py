@@ -154,7 +154,7 @@ class TestRealWorldScenarios:
         mock_db.rally_inference.find.return_value = [sample_rally_data]
         mock_db.rally_details.find.return_value = sample_shot_data
         
-        from reactgg import compare_rallies, get_player_stats, analyze_match_outcome
+        from reactgg import compare_rallies, get_player_stats, analyze_match_loss_factors
         
         # Simulate a coach asking multiple questions
         queries = [
@@ -163,7 +163,7 @@ class TestRealWorldScenarios:
             "why did player A lose in video1"
         ]
         
-        functions = [compare_rallies, get_player_stats, analyze_match_outcome]
+        functions = [compare_rallies, get_player_stats, analyze_match_loss_factors]
         
         for func, query in zip(functions, queries):
             result = func(query)
