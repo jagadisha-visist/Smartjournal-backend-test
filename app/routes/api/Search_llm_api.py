@@ -6,7 +6,7 @@ API Flow:
 BFF API → Search API → Gemini AI Agent → MongoDB → Parse Response → BFF API
 
 Supported LLM Model:
-- gemini: routes to reactgg.py
+- gemini: routes to reactgg_sc.py
 """
 
 from fastapi import FastAPI, APIRouter, HTTPException
@@ -62,7 +62,7 @@ async def health_check():
             "model": "gemini",
             "endpoints": ["/search", "/search-extended", "/docs"],
             "connected_to": "MongoDB rally_inference collection",
-            "ai_agent": "reactgg.py (Google Gemini Flash)"
+            "ai_agent": "reactgg_sc.py (Google Gemini Flash)"
         }
     )
 
@@ -210,7 +210,7 @@ async def route_to_gemini_agent(query: str, video_name: str) -> str:
             print(f"[DEBUG] Absolute path for AI import: {ai_path}")
             if ai_path not in sys.path:
                 sys.path.insert(0, ai_path)
-            from reactgg import agent_executor
+            from reactgg_sc import agent_executor
             print("✅ Successfully imported Gemini agent")
         except ImportError as e:
             print(f"❌ Failed to import reactgg: {e}")
@@ -412,5 +412,5 @@ if __name__ == "__main__":
     # print(f"[DEBUG] Absolute path for AI import: {ai_path}")
     #route_to_gemini_agent("longest rally", "video1")
     print("🚀 Starting Gemini-only Search API...")
-    print("🤖 AI Model: Gemini (reactgg.py)")
+    print("🤖 AI Model: Gemini (reactgg_sc.py)")
     uvicorn.run(app, host="0.0.0.0", port=8003)
